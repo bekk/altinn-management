@@ -22,6 +22,8 @@ import no.kartverket.altinnmanagement.restserver.missingClientCertificateExample
 import no.kartverket.altinnmanagement.restserver.notFound
 import no.kartverket.altinnmanagement.restserver.problem.FieldError
 import no.kartverket.altinnmanagement.restserver.problem.ValidationCode
+import no.kartverket.altinnmanagement.restserver.problem.invalidPageToken
+import no.kartverket.altinnmanagement.restserver.rejectedByAltinnExample
 import no.kartverket.altinnmanagement.restserver.requestId
 import no.kartverket.altinnmanagement.restserver.validationError
 import no.kartverket.altinnmanagement.restserver.withRequiredNotNull
@@ -266,6 +268,138 @@ internal val accessListDeleteOperation: Operation.Builder.() -> Unit = {
         badGateway(
             "This API could not get an answer from Altinn, or a token from Maskinporten. Your request " +
                 "did not cause it, and the list may or may not have been deleted.",
+        )
+
+        internalError()
+    }
+}
+
+private val exampleMember = AccessListMember(organisationNumber = "991825827", addedAt = "2026-11-20T10:15:30.123456+00:00")
+
+private val invalidOrganisationNumberExample = "InvalidOrganisationNumber" to validationError(
+    FieldError("organisationNumber", ValidationCode.INVALID_FORMAT, "organisationNumber must be 9 digits"),
+)
+
+private val unknownOrganisationExample = rejectedByAltinnExample("Altinn does not know the organisation")
+
+private fun Parameters.Builder.organisationNumberPath() {
+    path("organisationNumber") {
+        required = true
+        description = "The organisation's number: 9 digits, for example `991825827`."
+        schema = JsonSchema(type = JsonType.STRING, pattern = "^[0-9]{9}$")
+    }
+}
+
+internal val accessListMembersListOperation: Operation.Builder.() -> Unit = {
+    summary = "List the members of an access list"
+    description = "Gets one page of up to 100 members of Kartverket's access list with this id from Altinn. Send " +
+        "`nextPageToken` from one page as `pageToken` to get the next."
+
+    parameters {
+        path("id") {
+            required = true
+            description = "The list's id, for example `kv-matrikkel-kunder`. Altinn matches it exactly, case included."
+            schema = JsonSchema(type = JsonType.STRING)
+        }
+        query("pageToken") {
+            required = false
+            description = "The `nextPageToken` from the page before. Left out, the first page is given. Send it at most " +
+                "once."
+            schema = JsonSchema(type = JsonType.STRING)
+        }
+        requestId()
+    }
+
+    responses {
+        HttpStatusCode.OK {
+            description = "One page of the list's members."
+            headers { requestId() }
+            ContentType.Application.Json {
+                schema = jsonSchema<AccessListMemberPage>()
+                example("AccessListMemberPage", AccessListMemberPage(listOf(exampleMember), nextPageToken = "eyJ2IjoxLCJmIjoiYTEifQ"))
+            }
+        }
+
+        badRequest(
+            "`pageToken` is sent more than once or empty, Altinn cannot read it, or the list has changed since it was " +
+                "given. Then start again without it.",
+            "InvalidPageToken" to validationError(invalidPageToken),
+        )
+
+        notFound("Kartverket has no access list with this id in Altinn.", "There is no access list with this id")
+
+        badGateway("This API could not get an answer from Altinn, or a token from Maskinporten. Your request did not cause it.")
+
+        internalError()
+    }
+}
+
+internal val accessListMemberAddOperation: Operation.Builder.() -> Unit = {
+    summary = "Add an organisation to an access list"
+    description = "Adds the organisation to Kartverket's access list with this id in Altinn. An organisation that " +
+        "is already on the list gives the same answer."
+
+    parameters {
+        accessListIdPath()
+        organisationNumberPath()
+        requestId()
+    }
+
+    responses {
+        HttpStatusCode.NoContent {
+            description = "The organisation is on the list."
+            headers { requestId() }
+        }
+
+        badRequest(
+            "The id or the organisation number is not valid, or Altinn does not know the organisation. Nothing was " +
+                "added.",
+            invalidIdExample,
+            invalidOrganisationNumberExample,
+            unknownOrganisationExample,
+        )
+
+        notFound("Kartverket has no access list with this id in Altinn.", "There is no access list with this id")
+
+        badGateway(
+            "This API could not get an answer from Altinn, or a token from Maskinporten. Your request " +
+                "did not cause it, and the organisation may or may not have been added.",
+        )
+
+        internalError()
+    }
+}
+
+internal val accessListMemberRemoveOperation: Operation.Builder.() -> Unit = {
+    summary = "Remove an organisation from an access list"
+    description = "Removes the organisation from Kartverket's access list with this id in Altinn. An organisation " +
+        "that is not on the list gives the same answer."
+
+    parameters {
+        accessListIdPath()
+        organisationNumberPath()
+        requestId()
+    }
+
+    responses {
+        HttpStatusCode.NoContent {
+            description = "The organisation is not on the list."
+            headers { requestId() }
+        }
+
+        badRequest(
+            "The id or the organisation number is not valid, or Altinn does not know the organisation. Nothing was " +
+                "removed.",
+            invalidIdExample,
+            invalidOrganisationNumberExample,
+            unknownOrganisationExample,
+        )
+
+        notFound("Kartverket has no access list with this id in Altinn.", "There is no access list with this id")
+
+        badGateway(
+            "This API could not get an answer from Altinn, or a token from Maskinporten. Your request " +
+                "did not cause it, and the organisation may or may not have been removed.",
         )
 
         internalError()

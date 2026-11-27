@@ -11,7 +11,9 @@ import kotlinx.serialization.json.Json
 import no.kartverket.altinnmanagement.client.exception.AccessListAlreadyExistsException
 import no.kartverket.altinnmanagement.client.exception.AltinnManagementException
 import no.kartverket.altinnmanagement.client.exception.AltinnRejectedException
+import no.kartverket.altinnmanagement.client.exception.InvalidPageTokenException
 import no.kartverket.altinnmanagement.client.exception.ResourceAlreadyExistsException
+import no.kartverket.altinnmanagement.client.exception.UnknownOrganisationException
 import no.kartverket.altinnmanagement.client.exception.UnsupportedPolicyException
 import no.kartverket.altinnmanagement.restserver.InvalidRequestException
 import no.kartverket.altinnmanagement.restserver.MalformedRequestException
@@ -20,6 +22,12 @@ import no.kartverket.altinnmanagement.restserver.filtering.ExternalFilteringExce
 internal class ResourceNotFoundException(resourceType: String) : RuntimeException("There is no $resourceType with this id")
 
 internal class PolicyNotFoundException : RuntimeException("There is no GenericAccessResource with this id, or it has no policy yet")
+
+internal val invalidPageToken = FieldError(
+    "pageToken",
+    ValidationCode.INVALID_FORMAT,
+    "pageToken is not valid, or the list has changed since it was given. Start again without it",
+)
 
 internal fun StatusPagesConfig.errorResponses() {
     exception<BadRequestException> { call, cause ->
@@ -52,6 +60,20 @@ internal fun StatusPagesConfig.errorResponses() {
             ProblemType.UPSTREAM_REJECTED,
             HttpStatusCode.BadRequest,
             if (reasons.isEmpty()) "Altinn rejected the change" else "Altinn rejected the change: $reasons",
+        )
+    }
+    exception<UnknownOrganisationException> { call, _ ->
+        call.respondProblem(
+            ProblemType.UPSTREAM_REJECTED,
+            HttpStatusCode.BadRequest,
+            "Altinn does not know the organisation",
+        )
+    }
+    exception<InvalidPageTokenException> { call, _ ->
+        call.respondProblem(
+            ProblemType.VALIDATION_ERROR,
+            HttpStatusCode.BadRequest,
+            errors = listOf(invalidPageToken),
         )
     }
     exception<UnsupportedPolicyException> { call, cause ->
