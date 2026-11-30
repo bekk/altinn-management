@@ -65,7 +65,7 @@ fun Route.accessLists(lists: AccessLists, tokens: Tokens) {
         val owner = call.reader(tokens) ?: return@get
         val id = call.pathParameters["identifier"]!!
         if (owner != KARTVERKET_ORGCODE || lists.get(id) == null) return@get call.notFound()
-        val from = call.request.queryParameters["token"]?.let { raw ->
+        val from = call.query("token")?.let { raw ->
             decodeToken(raw) ?: return@get call.validationProblem(mapOf("token" to listOf("The value '$raw' is not valid.")))
         }
         call.respondMembers(lists.members, owner, id, from)
