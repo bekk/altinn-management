@@ -15,6 +15,7 @@ data class Party(val uuid: String, val id: Long, val organisationNumber: String)
 
 /** The members of each access list, by party uuid, which is the order Altinn pages them in, and the parties Register knows. */
 class AccessListMembers(private val parties: List<Party>) {
+    // The server answers requests in parallel, so every read and write of the members holds the lock
     private val members = mutableMapOf<String, TreeMap<String, String>>()
 
     /** The party the URN names, or null when it names none Register knows. */
@@ -25,7 +26,7 @@ class AccessListMembers(private val parties: List<Party>) {
     }
 
     /** Up to [PAGE_SIZE] members of the list [id] from the party uuid [from] on, [from] included, and the uuid the next page starts at. */
-    fun page(id: String, from: String?): Pair<List<JsonObject>, String?> {
+    fun page(id: String, from: String?): Pair<List<JsonObject>, String?> = synchronized(this) {
         val all = members[id] ?: TreeMap()
         val rest = (if (from == null) all else all.tailMap(from, true)).entries.take(PAGE_SIZE + 1)
         return rest.take(PAGE_SIZE).map { (uuid, since) -> member(parties.first { it.uuid == uuid }, since) } to rest.getOrNull(PAGE_SIZE)?.key
@@ -34,12 +35,14 @@ class AccessListMembers(private val parties: List<Party>) {
     /** Adds the parties to the list [id], keeping when those already on it were added. */
     fun add(id: String, added: Collection<Party>) {
         val now = OffsetDateTime.now(ZoneOffset.UTC).format(SINCE)
-        val list = members.getOrPut(id) { TreeMap() }
-        added.forEach { list.putIfAbsent(it.uuid, now) }
+        synchronized(this) {
+            val list = members.getOrPut(id) { TreeMap() }
+            added.forEach { list.putIfAbsent(it.uuid, now) }
+        }
     }
 
     fun remove(id: String, removed: Collection<Party>) {
-        members[id]?.keys?.removeAll(removed.map { it.uuid }.toSet())
+        synchronized(this) { members[id]?.keys?.removeAll(removed.map { it.uuid }.toSet()) }
     }
 
     // Altinn gives each identifier as a key of its own
