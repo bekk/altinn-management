@@ -68,6 +68,16 @@ class AccessListsTest {
     }
 
     @Test
+    fun `reads the token whatever the case of its name, and an empty one as none`() =
+        mockApi(lists = AccessLists(listOf(list("kv-a"), list("kv-b")))) {
+            suspend fun identifiers(url: String) =
+                read(url).json().jsonObject.getValue("data").jsonArray.map { it.jsonObject.getValue("identifier").jsonPrimitive.content }
+
+            assertEquals(listOf("kv-b"), identifiers("$path/kv?TOKEN=Imt2LWIi"))
+            assertEquals(listOf("kv-a", "kv-b"), identifiers("$path/kv?token="))
+        }
+
+    @Test
     fun `answers 400 to a token that is not one`() = mockApi {
         assertEquals(HttpStatusCode.BadRequest, read("$path/kv?token=not-a-token").status)
     }

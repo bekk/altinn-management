@@ -259,7 +259,7 @@ private suspend fun ApplicationCall.search(registry: ResourceRegistry) {
 }
 
 // Altinn binds query parameters whatever their case, and treats an empty value as none
-private fun ApplicationCall.query(name: String): String? = request.queryParameters.entries()
+internal fun ApplicationCall.query(name: String): String? = request.queryParameters.entries()
     .firstOrNull { it.key.equals(name, ignoreCase = true) }
     ?.value?.firstOrNull()?.takeIf { it.isNotEmpty() }
 

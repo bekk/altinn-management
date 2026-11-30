@@ -34,7 +34,7 @@ private val OWNER_EXEMPT_SCOPES = setOf("altinn:resourceregistry/resource.admin"
 fun Route.accessLists(lists: AccessLists, tokens: Tokens) {
     get("$ACCESS_LIST_PATH/{owner}") {
         val owner = call.reader(tokens) ?: return@get
-        val from = call.request.queryParameters["token"]?.let { raw ->
+        val from = call.query("token")?.let { raw ->
             decodeToken(raw) ?: return@get call.validationProblem(mapOf("token" to listOf("The value '$raw' is not valid.")))
         }
         val (page, next) = if (owner == KARTVERKET_ORGCODE) lists.page(from) else emptyList<Nothing>() to null
