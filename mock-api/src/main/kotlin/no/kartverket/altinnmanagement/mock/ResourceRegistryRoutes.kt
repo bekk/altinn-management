@@ -272,7 +272,7 @@ private fun JsonObject.text(field: String) = (this[field] as? JsonPrimitive)?.co
 // Altinn's ASP.NET answers its errors as ProblemDetails, but sends them as application/json like everything else
 internal suspend fun ApplicationCall.notFound() = problem(HttpStatusCode.NotFound, "https://tools.ietf.org/html/rfc9110#section-15.5.5", "Not Found")
 
-private suspend fun ApplicationCall.unsupportedMediaType() =
+internal suspend fun ApplicationCall.unsupportedMediaType() =
     problem(HttpStatusCode.UnsupportedMediaType, "https://tools.ietf.org/html/rfc9110#section-15.5.16", "Unsupported Media Type")
 
 private suspend fun ApplicationCall.problem(status: HttpStatusCode, type: String, title: String) = respondJson(

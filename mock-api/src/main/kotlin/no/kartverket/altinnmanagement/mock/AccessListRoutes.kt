@@ -1,8 +1,10 @@
 package no.kartverket.altinnmanagement.mock
 
+import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.plugins.origin
+import io.ktor.server.request.contentType
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -105,8 +107,12 @@ private suspend fun ApplicationCall.respondMembers(members: AccessListMembers, o
     respondJson(HttpStatusCode.OK, body)
 }
 
-/** The party URNs in the body `{"data": [...]}`, or null after answering 400 when Altinn could not read them. */
+/** The party URNs in the body `{"data": [...]}`, or null after answering 415 or 400 when Altinn could not read them. */
 private suspend fun ApplicationCall.receivePartyUrns(): List<PartyUrn>? {
+    if (request.contentType().withoutParameters() != ContentType.Application.Json) {
+        unsupportedMediaType()
+        return null
+    }
     val data = runCatching { Json.parseToJsonElement(receiveText()) }.getOrNull()
         ?.let { (it as? JsonObject)?.get("data") as? JsonArray }
     val urns = data?.map { element -> (element as? JsonPrimitive)?.takeIf { it.isString }?.content?.let(PartyUrn::parse) }

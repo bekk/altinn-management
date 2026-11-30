@@ -101,6 +101,18 @@ class AccessListMembersTest {
     }
 
     @Test
+    fun `changes nothing and answers 415 to a body that is not sent as JSON`() = mockApi {
+        val response = client.post(members) {
+            header(HttpHeaders.Authorization, "Bearer ${altinnToken(write)}")
+            contentType(ContentType.Text.Plain)
+            setBody("""{"data":[${org("971040238")}]}""")
+        }
+
+        assertEquals(HttpStatusCode.UnsupportedMediaType, response.status)
+        assertEquals(emptyList(), read().json().jsonObject.organisationNumbers())
+    }
+
+    @Test
     fun `answers 404 for a list it does not have`() = mockApi {
         val url = "/resourceregistry/api/v1/access-lists/kv/finnes-ikke/members"
 
