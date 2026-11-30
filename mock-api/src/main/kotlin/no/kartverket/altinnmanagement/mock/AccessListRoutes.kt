@@ -10,14 +10,17 @@ import io.ktor.server.routing.RoutingContext
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
+import io.ktor.server.routing.put
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import java.util.Base64
@@ -35,21 +38,42 @@ private val READ_SCOPES = setOf(
 private val OWNER_EXEMPT_SCOPES = setOf("altinn:resourceregistry/resource.admin", "altinn:resourceregistry/pdp:accesslist.read")
 
 /**
- * Altinn's routes to read access lists and to read and change their members. Unlike resources, they need an Altinn
- * token for the owner in the path, with one of [READ_SCOPES] to read and one of [WRITE_SCOPES] to change. The mock's
- * tokens are all Kartverket's, so the owner must be `kv`.
+ * Altinn's routes to read access lists and to read and change their members and the resources they are connected to.
+ * Unlike resources, they need an Altinn token for the owner in the path, with one of [READ_SCOPES] to read and one of
+ * [WRITE_SCOPES] to change. The mock's tokens are all Kartverket's, so the owner must be `kv`.
  */
-fun Route.accessLists(lists: AccessLists, tokens: Tokens) {
+fun Route.accessLists(lists: AccessLists, registry: ResourceRegistry, tokens: Tokens) {
     get("$ACCESS_LIST_PATH/{owner}") {
         val owner = call.reader(tokens) ?: return@get
         val from = call.query("token")?.let { raw ->
             decodeToken(raw) ?: return@get call.validationProblem(mapOf("token" to listOf("The value '$raw' is not valid.")))
         }
+        // Altinn gives each list only its connection to the resource asked for, and its actions only with resource-actions
+        val includes = call.query("include")?.split(',')?.map { it.trim() }.orEmpty()
+        val withActions = "resource-actions" in includes
+        val withConnections = withActions || "resources" in includes
+        val resource = call.query("resource")
+        if (withConnections && resource == null) {
+            return@get call.altinnValidationProblem(
+                "RR.VLD-00002",
+                "Resource identifier is required when including resource connections.",
+                "/\$QUERY/include",
+                "/\$QUERY/resource",
+            )
+        }
         val (page, next) = if (owner == KARTVERKET_ORGCODE) lists.page(from) else emptyList<Nothing>() to null
+        val data = if (!withConnections) {
+            page
+        } else {
+            page.map { list ->
+                val connections = lists.connections.to(list.getValue("identifier").jsonPrimitive.content, resource!!, withActions)
+                JsonObject(list + ("resourceConnections" to JsonArray(connections)))
+            }
+        }
         val body = buildJsonObject {
             // Altinn leaves out a null, so the last page has no next
             putJsonObject("links") { next?.let { put("next", call.nextPageUrl("$ACCESS_LIST_PATH/$owner", it)) } }
-            put("data", JsonArray(page))
+            put("data", JsonArray(data))
         }
         call.respondJson(HttpStatusCode.OK, body)
     }
@@ -74,6 +98,76 @@ fun Route.accessLists(lists: AccessLists, tokens: Tokens) {
     post("$ACCESS_LIST_PATH/{owner}/{identifier}/members") { changeMembers(lists, tokens, AccessListMembers::add) }
 
     delete("$ACCESS_LIST_PATH/{owner}/{identifier}/members") { changeMembers(lists, tokens, AccessListMembers::remove) }
+
+    get("$ACCESS_LIST_PATH/{owner}/{identifier}/resource-connections") {
+        val owner = call.reader(tokens) ?: return@get
+        val id = call.pathParameters["identifier"]!!
+        if (owner != KARTVERKET_ORGCODE || lists.get(id) == null) return@get call.notFound()
+        val from = call.query("token")?.let { raw ->
+            decodeToken(raw) ?: return@get call.validationProblem(mapOf("token" to listOf("The value '$raw' is not valid.")))
+        }
+        val (page, next) = lists.connections.page(id, from)
+        val body = buildJsonObject {
+            putJsonObject("links") { next?.let { put("next", call.nextPageUrl("$ACCESS_LIST_PATH/$owner/$id/resource-connections", it)) } }
+            put("data", JsonArray(page))
+        }
+        call.respondJson(HttpStatusCode.OK, body)
+    }
+
+    // Altinn reads the body, then checks the resource against the token's organisation, which is the list's owner here,
+    // and only then looks for the list
+    put("$ACCESS_LIST_PATH/{owner}/{identifier}/resource-connections/{resourceIdentifier}") {
+        val owner = call.listWriter(tokens) ?: return@put
+        val actions = call.receiveActionFilters() ?: return@put
+        val resource = call.pathParameters["resourceIdentifier"]!!
+        val resourceOwner = registry.get(resource)?.let(::orgCode)
+            ?: return@put call.altinnProblem(HttpStatusCode.BadRequest, "RR-00002", "One or more resource references not found.")
+        val isExempt = call.bearerClaims(tokens)!!.scopes().any { it in OWNER_EXEMPT_SCOPES }
+        if (!resourceOwner.equals(owner, ignoreCase = true) && !isExempt) {
+            return@put call.altinnProblem(
+                HttpStatusCode.Forbidden,
+                "RR-00004",
+                "Cannot create a access-list connection to a resource not owned by the same service-owner as the access-list.",
+            )
+        }
+        val id = call.pathParameters["identifier"]!!
+        if (lists.get(id) == null) return@put call.notFound()
+        call.respondJson(HttpStatusCode.OK, lists.connections.upsert(id, resource, actions))
+    }
+
+    delete("$ACCESS_LIST_PATH/{owner}/{identifier}/resource-connections/{resourceIdentifier}") {
+        call.listWriter(tokens) ?: return@delete
+        val id = call.pathParameters["identifier"]!!
+        if (lists.get(id) == null) return@delete call.notFound()
+        val removed = lists.connections.remove(id, call.pathParameters["resourceIdentifier"]!!)
+            ?: return@delete call.respond(HttpStatusCode.NoContent)
+        call.respondJson(HttpStatusCode.OK, removed)
+    }
+}
+
+private fun orgCode(resource: JsonObject): String? =
+    ((resource["hasCompetentAuthority"] as? JsonObject)?.get("orgcode") as? JsonPrimitive)?.content
+
+/** The actions in the body `{"actionFilters": [...]}`, none when it is left out or null, or null after answering 400. */
+private suspend fun ApplicationCall.receiveActionFilters(): Set<String>? {
+    val text = receiveText()
+    if (text.isBlank()) {
+        validationProblem(mapOf("" to listOf("A non-empty request body is required.")))
+        return null
+    }
+    val body = runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonObject
+    if (body == null) {
+        validationProblem(mapOf("$" to listOf("The JSON value could not be converted to UpsertAccessListResourceConnectionDto.")))
+        return null
+    }
+    val filters = body["actionFilters"]
+    if (filters == null || filters is JsonNull) return emptySet()
+    val actions = (filters as? JsonArray)?.map { element -> (element as? JsonPrimitive)?.takeIf { it.isString }?.content }
+    if (actions == null || actions.any { it == null }) {
+        validationProblem(mapOf("$.actionFilters" to listOf("The JSON value could not be converted to IReadOnlyList<string>.")))
+        return null
+    }
+    return actions.filterNotNull().toSet()
 }
 
 // Altinn checks the count first, then the list, then looks every party up, and changes nothing when one is unknown
@@ -117,18 +211,21 @@ private suspend fun ApplicationCall.receivePartyUrns(): List<PartyUrn>? {
     return urns.filterNotNull()
 }
 
-private suspend fun ApplicationCall.partyNotFound() = respondJson(
-    HttpStatusCode.BadRequest,
+private suspend fun ApplicationCall.partyNotFound() =
+    altinnProblem(HttpStatusCode.BadRequest, "RR-00001", "One or more party references not found.")
+
+private suspend fun ApplicationCall.altinnProblem(status: HttpStatusCode, code: String, title: String) = respondJson(
+    status,
     buildJsonObject {
-        put("type", "urn:altinn:error:RR-00001")
-        put("title", "One or more party references not found.")
-        put("status", 400)
-        put("code", "RR-00001")
+        put("type", "urn:altinn:error:$code")
+        put("title", title)
+        put("status", status.value)
+        put("code", code)
         put("traceId", traceId())
     },
 )
 
-private suspend fun ApplicationCall.altinnValidationProblem(code: String, title: String, path: String) = respondJson(
+private suspend fun ApplicationCall.altinnValidationProblem(code: String, title: String, vararg paths: String) = respondJson(
     HttpStatusCode.BadRequest,
     buildJsonObject {
         put("type", "urn:altinn:error:STD-00000")
@@ -142,7 +239,7 @@ private suspend fun ApplicationCall.altinnValidationProblem(code: String, title:
                     buildJsonObject {
                         put("code", code)
                         put("title", title)
-                        put("paths", buildJsonArray { add(JsonPrimitive(path)) })
+                        put("paths", buildJsonArray { paths.forEach { add(JsonPrimitive(it)) } })
                     },
                 )
             },
