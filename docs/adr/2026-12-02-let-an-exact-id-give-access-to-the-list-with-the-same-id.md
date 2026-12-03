@@ -22,6 +22,7 @@ The rest of the earlier decision is unchanged.
 ## Consequences
 
 - A team with only `exact` ids can use lists: one for each of its resources, with the same id as the resource.
-- No team gets access to anything new, since a prefix that covers the list also covers the resource.
-- A list a team gets through an `exact` id can only be connected to the resource with the same id, so it cannot be
-  shared by several resources.
+- A team gets only lists whose id it already has as a resource, since a prefix that covers the list also covers the
+  resource with the same id.
+- A team that has a list only through an `exact` id can connect it only to the resource with the same id. A team whose
+  prefix covers the list can still connect it to other resources under that prefix.
