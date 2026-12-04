@@ -123,6 +123,7 @@ setting them yourself.
 | `GET /api/genericaccessresources/{id}`                      | Gets a GenericAccessResource                                            |
 | `PUT /api/genericaccessresources/{id}`                      | Changes a GenericAccessResource                                         |
 | `PUT /api/genericaccessresources/{id}/withdraw`             | Withdraws a GenericAccessResource                                       |
+| `PUT /api/genericaccessresources/{id}/restore`              | Restores a withdrawn GenericAccessResource                              |
 | `PUT /api/genericaccessresources/{id}/accesslistmode`       | Turns access lists on or off for a GenericAccessResource                |
 | `PUT /api/genericaccessresources/{id}/policy`               | Sets or replaces the policy of a GenericAccessResource                  |
 | `GET /api/genericaccessresources/{id}/policy`               | Gets the policy of a GenericAccessResource                              |

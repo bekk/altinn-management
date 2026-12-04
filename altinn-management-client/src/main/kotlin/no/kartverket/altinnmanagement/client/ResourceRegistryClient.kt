@@ -13,6 +13,7 @@ import no.kartverket.altinnmanagement.client.exception.AltinnException
 import no.kartverket.altinnmanagement.client.exception.AltinnRejectedException
 import no.kartverket.altinnmanagement.client.exception.InvalidPageTokenException
 import no.kartverket.altinnmanagement.client.exception.ResourceAlreadyExistsException
+import no.kartverket.altinnmanagement.client.exception.ResourceNotWithdrawnException
 import no.kartverket.altinnmanagement.client.exception.UnknownOrganisationException
 import no.kartverket.altinnmanagement.client.exception.UnsupportedPolicyException
 import no.kartverket.altinnmanagement.client.http.Http
@@ -65,9 +66,13 @@ public class ResourceRegistryClient(
     public suspend fun withdrawMaskinportenSchema(id: ResourceId): MaskinportenSchema? =
         change(id, AltinnResource::isMaskinportenSchema) { json, _ -> json.withdrawn() }?.toMaskinportenSchema(id)
 
-    /** Undoes a withdrawal. Altinn keeps no record of the status the resource had before, so it gets `Completed`. */
+    /**
+     * Undoes a withdrawal. Altinn keeps no record of the status the resource had before, so it gets `Completed`. Throws
+     * [ResourceNotWithdrawnException], and changes nothing, when the resource is not withdrawn.
+     */
     public suspend fun restoreMaskinportenSchema(id: ResourceId): MaskinportenSchema? =
-        change(id, AltinnResource::isMaskinportenSchema) { json, _ -> json.restored(delegable = true) }?.toMaskinportenSchema(id)
+        change(id, AltinnResource::isMaskinportenSchema) { json, resource -> restored(id, json, resource, delegable = true) }
+            ?.toMaskinportenSchema(id)
 
     /**
      * Keeps the rest of the resource as it is. Null when Kartverket has no MaskinportenSchema [id]. Throws
@@ -97,10 +102,18 @@ public class ResourceRegistryClient(
 
     /**
      * Undoes a withdrawal. Altinn keeps no record of the status the resource had before, so it gets `Completed`, or
-     * whether it was delegable, so the caller says.
+     * whether it was delegable, so the caller says. Throws [ResourceNotWithdrawnException], and changes nothing, when
+     * the resource is not withdrawn.
      */
     public suspend fun restoreGenericAccessResource(id: ResourceId, delegable: Boolean): GenericAccessResource? =
-        change(id, AltinnResource::isGenericAccessResource) { json, _ -> json.restored(delegable) }?.toGenericAccessResource(id)
+        change(id, AltinnResource::isGenericAccessResource) { json, resource -> restored(id, json, resource, delegable) }
+            ?.toGenericAccessResource(id)
+
+    // Restoring a resource that is under development or deprecated would make it Completed, visible and delegable
+    private fun restored(id: ResourceId, json: JsonObject, resource: AltinnResource, delegable: Boolean): JsonObject {
+        if (resource.status != ResourceStatus.WITHDRAWN.value) throw ResourceNotWithdrawnException(id, resource.status)
+        return json.restored(delegable)
+    }
 
     /**
      * Keeps the rest of the resource as it is. Null when Kartverket has no GenericAccessResource [id]. Throws

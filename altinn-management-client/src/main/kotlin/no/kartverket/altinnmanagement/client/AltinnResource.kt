@@ -199,7 +199,7 @@ internal fun JsonObject.withdrawn(): JsonObject = JsonObject(
     filterKeys { it !in VERSION_FIELDS } + mapOf(
         "delegable" to JsonPrimitive(false),
         "visible" to JsonPrimitive(false),
-        "status" to JsonPrimitive("Withdrawn"),
+        "status" to JsonPrimitive(ResourceStatus.WITHDRAWN.value),
     ),
 )
 

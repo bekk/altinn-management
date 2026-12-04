@@ -55,6 +55,10 @@ internal suspend fun ApplicationCall.genericAccessResourceRequest(): GenericAcce
 internal suspend fun ApplicationCall.genericAccessResourcePolicyRequest(): GenericAccessResourcePolicy =
     strictBody(GenericAccessResourcePolicy.serializer())
 
+internal suspend fun ApplicationCall.restoreDelegable(): Boolean =
+    strictBody(RestoreGenericAccessResourceRequest.serializer()).delegable
+        ?: throw InvalidRequestException(listOf(missing("delegable")))
+
 internal fun newGenericAccessResource(body: NewGenericAccessResource): ClientNewGenericAccessResource {
     val resourceId = body.resourceId?.let(::resourceIdOrNull)
     val status = resourceStatus(body.status)
