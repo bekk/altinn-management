@@ -8,6 +8,7 @@ import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.statuspages.StatusPagesConfig
 import io.ktor.server.response.respondText
 import kotlinx.serialization.json.Json
+import no.kartverket.altinnmanagement.client.exception.AccessListAlreadyExistsException
 import no.kartverket.altinnmanagement.client.exception.AltinnManagementException
 import no.kartverket.altinnmanagement.client.exception.AltinnRejectedException
 import no.kartverket.altinnmanagement.client.exception.ResourceAlreadyExistsException
@@ -41,13 +42,16 @@ internal fun StatusPagesConfig.errorResponses() {
     exception<ResourceAlreadyExistsException> { call, _ ->
         call.respondProblem(ProblemType.CONFLICT, HttpStatusCode.Conflict, "Altinn already has a resource with this id")
     }
+    exception<AccessListAlreadyExistsException> { call, _ ->
+        call.respondProblem(ProblemType.CONFLICT, HttpStatusCode.Conflict, "Altinn already has an access list with this id")
+    }
     exception<AltinnRejectedException> { call, cause ->
-        call.application.log.warn("Altinn rejected the resource: statusCode=${cause.statusCode}")
+        call.application.log.warn("Altinn rejected the change: statusCode=${cause.statusCode}")
         val reasons = cause.reasons.joinToString("; ")
         call.respondProblem(
             ProblemType.UPSTREAM_REJECTED,
             HttpStatusCode.BadRequest,
-            if (reasons.isEmpty()) "Altinn rejected the resource" else "Altinn rejected the resource: $reasons",
+            if (reasons.isEmpty()) "Altinn rejected the change" else "Altinn rejected the change: $reasons",
         )
     }
     exception<UnsupportedPolicyException> { call, cause ->

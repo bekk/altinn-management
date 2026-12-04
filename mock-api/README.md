@@ -35,7 +35,7 @@ token from the exchange under [Tokens](#tokens), with the scope `altinn:resource
 
 It also answers Altinn's routes for access lists and their members the way Altinn does. Unlike resources, they need
 an Altinn token: to read, with `altinn:resourceregistry/accesslist.read`, `accesslist.write`, `pdp:accesslist.read` or
-`resource.admin`, and to change members, with `accesslist.write` or `resource.admin`. The mock's tokens are all
+`resource.admin`, and to change lists and their members, with `accesslist.write` or `resource.admin`. The mock's tokens are all
 Kartverket's, so the owner must be `kv` in any case. Another owner is 403, unless a read has `pdp:accesslist.read` or
 `resource.admin`.
 
@@ -43,6 +43,8 @@ Kartverket's, so the owner must be `kv` in any case. Another owner is 403, unles
 | :-- | :-- |
 | `GET /resourceregistry/api/v1/access-lists/{owner}` | 20 lists at a time, by identifier, as `{"links":{"next":…},"data":[…]}`. `next` is an absolute URL with `?token=`, the identifier the next page starts at as a JSON string in base64url, and is left out on the last page. A token that is not one is 400 |
 | `GET /resourceregistry/api/v1/access-lists/{owner}/{identifier}` | The list. The identifier must match exactly, and a list the mock does not have is 404 |
+| `PUT /resourceregistry/api/v1/access-lists/{owner}/{identifier}` | Creates the list from `{"name":…,"description":…}`, or replaces the name and description of the list it has, and answers 200 with the list. With `If-None-Match: *` it only creates, and with `If-Match: *` it only changes, and otherwise answers 412 and changes nothing. The mock keeps no versions, so it reads any value of these headers as `*`. A missing `name` or a field that is not a string is 400, and a missing `description` is empty |
+| `DELETE /resourceregistry/api/v1/access-lists/{owner}/{identifier}` | Deletes the list and its members, and answers 200 with the list as it was, or 204 when the mock has no such list |
 | `GET /resourceregistry/api/v1/access-lists/{owner}/{identifier}/members` | 100 members at a time, by party uuid, paged like the lists. A member is `{"id":"urn:altinn:party:uuid:…","since":…,"identifiers":{…}}`, with the party uuid, party id and organisation number in `identifiers`. A list the mock does not have is 404 |
 | `POST /resourceregistry/api/v1/access-lists/{owner}/{identifier}/members` | Adds the parties in `{"data":[…]}`, each `urn:altinn:organization:identifier-no:`, `urn:altinn:party:uuid:` or `urn:altinn:party:id:`, skipping those already on the list. Answers 200 with the first page of members. More than 100, or a URN it cannot read, is 400, and when one party is unknown it is 400 with `code` `RR-00001` and nothing changes |
 | `DELETE /resourceregistry/api/v1/access-lists/{owner}/{identifier}/members` | Removes the parties in the body, like `POST` adds them, skipping those not on the list |
