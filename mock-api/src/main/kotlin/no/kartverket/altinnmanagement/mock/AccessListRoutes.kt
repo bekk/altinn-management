@@ -1,6 +1,7 @@
 package no.kartverket.altinnmanagement.mock
 
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.plugins.origin
@@ -12,14 +13,17 @@ import io.ktor.server.routing.RoutingContext
 import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
+import io.ktor.server.routing.put
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import java.util.Base64
@@ -37,9 +41,9 @@ private val READ_SCOPES = setOf(
 private val OWNER_EXEMPT_SCOPES = setOf("altinn:resourceregistry/resource.admin", "altinn:resourceregistry/pdp:accesslist.read")
 
 /**
- * Altinn's routes to read access lists and to read and change their members. Unlike resources, they need an Altinn
- * token for the owner in the path, with one of [READ_SCOPES] to read and one of [WRITE_SCOPES] to change. The mock's
- * tokens are all Kartverket's, so the owner must be `kv`.
+ * Altinn's routes to read, create, change and delete access lists, and to read and change their members. Unlike
+ * resources, they need an Altinn token for the owner in the path, with one of [READ_SCOPES] to read and one of
+ * [WRITE_SCOPES] to change. The mock's tokens are all Kartverket's, so the owner must be `kv`.
  */
 fun Route.accessLists(lists: AccessLists, tokens: Tokens) {
     get("$ACCESS_LIST_PATH/{owner}") {
@@ -71,6 +75,29 @@ fun Route.accessLists(lists: AccessLists, tokens: Tokens) {
             decodeToken(raw) ?: return@get call.validationProblem(mapOf("token" to listOf("The value '$raw' is not valid.")))
         }
         call.respondMembers(lists.members, owner, id, from)
+    }
+
+    // Without a condition Altinn creates the list or changes it. If-Match: * lets it only change one, and If-None-Match: *
+    // only create one. The mock keeps no versions, so it reads any value of these headers as *
+    put("$ACCESS_LIST_PATH/{owner}/{identifier}") {
+        val owner = call.listWriter(tokens) ?: return@put
+        val (name, description) = call.receiveListContent() ?: return@put
+        val headers = call.request.headers
+        val list = lists.put(
+            owner,
+            call.pathParameters["identifier"]!!,
+            name,
+            description,
+            create = headers[HttpHeaders.IfMatch] == null,
+            update = headers[HttpHeaders.IfNoneMatch] == null,
+        ) ?: return@put call.preconditionFailed()
+        call.respondJson(HttpStatusCode.OK, list)
+    }
+
+    delete("$ACCESS_LIST_PATH/{owner}/{identifier}") {
+        call.listWriter(tokens) ?: return@delete
+        val list = lists.delete(call.pathParameters["identifier"]!!) ?: return@delete call.respond(HttpStatusCode.NoContent)
+        call.respondJson(HttpStatusCode.OK, list)
     }
 
     post("$ACCESS_LIST_PATH/{owner}/{identifier}/members") { changeMembers(lists, tokens, AccessListMembers::add) }
@@ -121,6 +148,30 @@ private suspend fun ApplicationCall.receivePartyUrns(): List<PartyUrn>? {
         return null
     }
     return urns.filterNotNull()
+}
+
+/**
+ * The name and description in the body `{"name": ..., "description": ...}`, or null after answering 415 or 400 when
+ * Altinn could not read them. Altinn reads the field names whatever their case, and a missing description as empty.
+ */
+private suspend fun ApplicationCall.receiveListContent(): Pair<String, String>? {
+    if (request.contentType().withoutParameters() != ContentType.Application.Json) {
+        unsupportedMediaType()
+        return null
+    }
+    val body = runCatching { Json.parseToJsonElement(receiveText()) }.getOrNull() as? JsonObject
+    fun field(name: String) = body?.entries?.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.takeUnless { it is JsonNull }
+    val name = field("name")
+    val description = field("description")
+    if (body == null || listOfNotNull(name, description).any { (it as? JsonPrimitive)?.isString != true }) {
+        validationProblem(mapOf("$" to listOf("The JSON value could not be converted to CreateAccessListModel.")))
+        return null
+    }
+    if (name == null) {
+        validationProblem(mapOf("Name" to listOf("The Name field is required.")))
+        return null
+    }
+    return name.jsonPrimitive.content to (description?.jsonPrimitive?.content ?: "")
 }
 
 private suspend fun ApplicationCall.partyNotFound() = respondJson(

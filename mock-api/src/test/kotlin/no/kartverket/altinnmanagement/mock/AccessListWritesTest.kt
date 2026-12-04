@@ -1,0 +1,145 @@
+package no.kartverket.altinnmanagement.mock
+
+import io.ktor.client.request.delete
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.put
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.server.testing.ApplicationTestBuilder
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+
+class AccessListWritesTest {
+
+    private val path = "/resourceregistry/api/v1/access-lists/kv"
+
+    private val write = "altinn:resourceregistry/accesslist.write"
+
+    private suspend fun ApplicationTestBuilder.put(
+        id: String,
+        body: String = """{"name":"Navn","description":"Beskrivelse"}""",
+        condition: String? = null,
+        scope: String = write,
+        url: String = "$path/$id",
+    ) = client.put(url) {
+        header(HttpHeaders.Authorization, "Bearer ${altinnToken(scope)}")
+        condition?.let { header(it, "*") }
+        contentType(ContentType.Application.Json)
+        setBody(body)
+    }
+
+    private suspend fun ApplicationTestBuilder.delete(id: String, scope: String = write) =
+        client.delete("$path/$id") { header(HttpHeaders.Authorization, "Bearer ${altinnToken(scope)}") }
+
+    private suspend fun ApplicationTestBuilder.read(url: String) =
+        client.get(url) { header(HttpHeaders.Authorization, "Bearer ${altinnToken("altinn:resourceregistry/accesslist.read")}") }
+
+    private fun JsonObject.text(field: String) = getValue(field).jsonPrimitive.content
+
+    @Test
+    fun `creates a list with If-None-Match, and answers 200 with it as Altinn keeps it`() = mockApi {
+        val response = put("kv-ny", condition = HttpHeaders.IfNoneMatch)
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val list = response.json().jsonObject
+        assertEquals("urn:altinn:access-list:kv:kv-ny", list.text("urn"))
+        assertEquals("kv-ny", list.text("identifier"))
+        assertEquals("Navn", list.text("name"))
+        assertEquals("Beskrivelse", list.text("description"))
+        assertTrue(Regex("""\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}\+00:00""").matches(list.text("createdAt")))
+        assertEquals(list.text("createdAt"), list.text("updatedAt"))
+        assertEquals(list, read("$path/kv-ny").json().jsonObject)
+    }
+
+    @Test
+    fun `answers 412 to If-None-Match when the list is there, and leaves it as it was`() = mockApi {
+        val before = read("$path/internt").json()
+
+        assertEquals(HttpStatusCode.PreconditionFailed, put("internt", condition = HttpHeaders.IfNoneMatch).status)
+        assertEquals(before, read("$path/internt").json())
+    }
+
+    @Test
+    fun `changes the name and description with If-Match, keeping when the list was created`() = mockApi {
+        val before = read("$path/internt").json().jsonObject
+
+        val response = put("internt", """{"Name":"Nytt navn"}""", condition = HttpHeaders.IfMatch)
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        val list = response.json().jsonObject
+        assertEquals("Nytt navn", list.text("name"))
+        assertEquals("", list.text("description"))
+        assertEquals(before.text("createdAt"), list.text("createdAt"))
+        assertNotEquals(before.text("updatedAt"), list.text("updatedAt"))
+    }
+
+    @Test
+    fun `answers 412 to If-Match when the list is missing, and creates nothing`() = mockApi {
+        assertEquals(HttpStatusCode.PreconditionFailed, put("kv-ny", condition = HttpHeaders.IfMatch).status)
+        assertEquals(HttpStatusCode.NotFound, read("$path/kv-ny").status)
+    }
+
+    @Test
+    fun `creates or changes a list without a condition`() = mockApi {
+        assertEquals(HttpStatusCode.OK, put("kv-ny").status)
+        assertEquals(HttpStatusCode.OK, put("kv-ny", """{"name":"Igjen"}""").status)
+        assertEquals("Igjen", read("$path/kv-ny").json().jsonObject.text("name"))
+    }
+
+    @Test
+    fun `answers 400 without a name or to a field that is not a string, and 415 to a body that is not JSON`() = mockApi {
+        assertEquals(HttpStatusCode.BadRequest, put("kv-ny", """{"description":"Bare beskrivelse"}""").status)
+        assertEquals(HttpStatusCode.BadRequest, put("kv-ny", """{"name":1}""").status)
+        assertEquals(HttpStatusCode.BadRequest, put("kv-ny", "ikke json").status)
+        val text = client.put("$path/kv-ny") {
+            header(HttpHeaders.Authorization, "Bearer ${altinnToken(write)}")
+            contentType(ContentType.Text.Plain)
+            setBody("""{"name":"Navn"}""")
+        }
+        assertEquals(HttpStatusCode.UnsupportedMediaType, text.status)
+        assertEquals(HttpStatusCode.NotFound, read("$path/kv-ny").status)
+    }
+
+    @Test
+    fun `deletes a list and its members, and answers 200 with the list as it was`() = mockApi {
+        client.post("$path/internt/members") {
+            header(HttpHeaders.Authorization, "Bearer ${altinnToken(write)}")
+            contentType(ContentType.Application.Json)
+            setBody("""{"data":["urn:altinn:organization:identifier-no:971040238"]}""")
+        }
+        val before = read("$path/internt").json()
+
+        val response = delete("internt")
+
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(before, response.json())
+        assertEquals(HttpStatusCode.NotFound, read("$path/internt").status)
+        put("internt", condition = HttpHeaders.IfNoneMatch)
+        assertTrue(read("$path/internt/members").json().jsonObject.getValue("data").jsonArray.isEmpty())
+    }
+
+    @Test
+    fun `answers 204 to deleting a list it does not have`() = mockApi {
+        assertEquals(HttpStatusCode.NoContent, delete("kv-finnes-ikke").status)
+    }
+
+    @Test
+    fun `answers 401 without a token, and 403 without a write scope or for another owner`() = mockApi {
+        assertEquals(HttpStatusCode.Unauthorized, client.delete("$path/internt").status)
+        assertEquals(HttpStatusCode.Forbidden, put("internt", scope = "altinn:resourceregistry/accesslist.read").status)
+        assertEquals(HttpStatusCode.Forbidden, delete("internt", scope = "altinn:resourceregistry/accesslist.read").status)
+        assertEquals(HttpStatusCode.Forbidden, put("liste", url = "/resourceregistry/api/v1/access-lists/skd/liste").status)
+        assertEquals(HttpStatusCode.OK, read("$path/internt").status)
+    }
+}

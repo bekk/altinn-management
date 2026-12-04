@@ -4,9 +4,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
-import java.time.OffsetDateTime
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 import java.util.TreeMap
 import java.util.UUID
 
@@ -34,7 +31,7 @@ class AccessListMembers(private val parties: List<Party>) {
 
     /** Adds the parties to the list [id], keeping when those already on it were added. */
     fun add(id: String, added: Collection<Party>) {
-        val now = OffsetDateTime.now(ZoneOffset.UTC).format(SINCE)
+        val now = altinnTimestamp()
         synchronized(this) {
             val list = members.getOrPut(id) { TreeMap() }
             added.forEach { list.putIfAbsent(it.uuid, now) }
@@ -43,6 +40,11 @@ class AccessListMembers(private val parties: List<Party>) {
 
     fun remove(id: String, removed: Collection<Party>) {
         synchronized(this) { members[id]?.keys?.removeAll(removed.map { it.uuid }.toSet()) }
+    }
+
+    /** Removes every member of the list [id]. */
+    fun clear(id: String) {
+        synchronized(this) { members.remove(id) }
     }
 
     // Altinn gives each identifier as a key of its own
@@ -58,8 +60,6 @@ class AccessListMembers(private val parties: List<Party>) {
 
     companion object {
         const val PAGE_SIZE = 100
-
-        private val SINCE = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSSxxx")
 
         /** Kartverket, Digdir and a synthetic organisation from the test Enhetsregister, with made-up party ids and uuids. */
         fun seeded() = AccessListMembers(
