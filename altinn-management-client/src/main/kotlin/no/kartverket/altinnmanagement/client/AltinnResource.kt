@@ -42,6 +42,7 @@ internal data class AltinnResource(
         status = status,
         delegable = delegable,
         visible = visible,
+        accessListMode = accessListMode,
     )
 
     fun toGenericAccessResource(id: ResourceId): GenericAccessResource = GenericAccessResource(
@@ -55,6 +56,7 @@ internal data class AltinnResource(
         status = status,
         delegable = delegable,
         visible = visible,
+        accessListMode = accessListMode,
     )
 }
 
@@ -105,7 +107,7 @@ internal fun newAltinnResource(schema: NewMaskinportenSchema) = AltinnResource(
     visible = true,
     resourceType = MASKINPORTEN_SCHEMA,
     hasCompetentAuthority = KARTVERKET_AUTHORITY,
-    accessListMode = ACCESS_LIST_MODE_DISABLED,
+    accessListMode = AccessListMode.DISABLED.value,
 )
 
 internal fun newAltinnResource(resource: NewGenericAccessResource) = AltinnResource(
@@ -121,7 +123,7 @@ internal fun newAltinnResource(resource: NewGenericAccessResource) = AltinnResou
     visible = true,
     resourceType = GENERIC_ACCESS_RESOURCE,
     hasCompetentAuthority = KARTVERKET_AUTHORITY,
-    accessListMode = ACCESS_LIST_MODE_DISABLED,
+    accessListMode = AccessListMode.DISABLED.value,
 )
 
 internal const val MASKINPORTEN_SCHEMA = "MaskinportenSchema"
@@ -133,8 +135,6 @@ internal const val KARTVERKET_ORGANIZATION_NUMBER = "971040238"
 internal const val KARTVERKET_ORGCODE = "kv"
 
 private val KARTVERKET_AUTHORITY = AltinnCompetentAuthority(organization = KARTVERKET_ORGANIZATION_NUMBER, orgcode = KARTVERKET_ORGCODE)
-
-private const val ACCESS_LIST_MODE_DISABLED = "Disabled"
 
 private const val MASKINPORTEN_SCOPE = "MaskinportenScope"
 
@@ -201,6 +201,10 @@ internal fun JsonObject.withdrawn(): JsonObject = JsonObject(
         "visible" to JsonPrimitive(false),
         "status" to JsonPrimitive("Withdrawn"),
     ),
+)
+
+internal fun JsonObject.withAccessListMode(mode: AccessListMode): JsonObject = JsonObject(
+    filterKeys { it !in VERSION_FIELDS } + mapOf("accessListMode" to JsonPrimitive(mode.value)),
 )
 
 private val VERSION_FIELDS = setOf("versionId", "createdAt", "updatedAt")
