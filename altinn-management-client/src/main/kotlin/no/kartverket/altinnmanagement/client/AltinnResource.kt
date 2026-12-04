@@ -203,6 +203,14 @@ internal fun JsonObject.withdrawn(): JsonObject = JsonObject(
     ),
 )
 
+internal fun JsonObject.restored(delegable: Boolean): JsonObject = JsonObject(
+    filterKeys { it !in VERSION_FIELDS } + mapOf(
+        "delegable" to JsonPrimitive(delegable),
+        "visible" to JsonPrimitive(true),
+        "status" to JsonPrimitive(ResourceStatus.COMPLETED.value),
+    ),
+)
+
 internal fun JsonObject.withAccessListMode(mode: AccessListMode): JsonObject = JsonObject(
     filterKeys { it !in VERSION_FIELDS } + mapOf("accessListMode" to JsonPrimitive(mode.value)),
 )
