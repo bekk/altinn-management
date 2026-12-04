@@ -65,6 +65,10 @@ public class ResourceRegistryClient(
     public suspend fun withdrawMaskinportenSchema(id: ResourceId): MaskinportenSchema? =
         change(id, AltinnResource::isMaskinportenSchema) { json, _ -> json.withdrawn() }?.toMaskinportenSchema(id)
 
+    /** Undoes a withdrawal. Altinn keeps no record of the status the resource had before, so it gets `Completed`. */
+    public suspend fun restoreMaskinportenSchema(id: ResourceId): MaskinportenSchema? =
+        change(id, AltinnResource::isMaskinportenSchema) { json, _ -> json.restored(delegable = true) }?.toMaskinportenSchema(id)
+
     /**
      * Keeps the rest of the resource as it is. Null when Kartverket has no MaskinportenSchema [id]. Throws
      * [AltinnRejectedException] when Altinn would not take the change, and [IllegalStateException] when this client has
@@ -90,6 +94,13 @@ public class ResourceRegistryClient(
     /** Altinn does not let a resource be deleted in production, so it is made neither delegable nor visible instead. */
     public suspend fun withdrawGenericAccessResource(id: ResourceId): GenericAccessResource? =
         change(id, AltinnResource::isGenericAccessResource) { json, _ -> json.withdrawn() }?.toGenericAccessResource(id)
+
+    /**
+     * Undoes a withdrawal. Altinn keeps no record of the status the resource had before, so it gets `Completed`, or
+     * whether it was delegable, so the caller says.
+     */
+    public suspend fun restoreGenericAccessResource(id: ResourceId, delegable: Boolean): GenericAccessResource? =
+        change(id, AltinnResource::isGenericAccessResource) { json, _ -> json.restored(delegable) }?.toGenericAccessResource(id)
 
     /**
      * Keeps the rest of the resource as it is. Null when Kartverket has no GenericAccessResource [id]. Throws
