@@ -115,6 +115,7 @@ setting them yourself.
 | `GET /api/maskinportenschemas/{id}`                         | Gets a MaskinportenSchema                                               |
 | `PUT /api/maskinportenschemas/{id}`                         | Changes a MaskinportenSchema                                            |
 | `PUT /api/maskinportenschemas/{id}/withdraw`                | Withdraws a MaskinportenSchema                                          |
+| `PUT /api/maskinportenschemas/{id}/restore`                 | Restores a withdrawn MaskinportenSchema                                 |
 | `PUT /api/maskinportenschemas/{id}/accesslistmode`          | Turns access lists on or off for a MaskinportenSchema                   |
 | `PUT /api/maskinportenschemas/{id}/policy`                  | Gives a MaskinportenSchema the policy every MaskinportenSchema gets     |
 | `GET /api/genericaccessresources`                           | Lists Kartverket's GenericAccessResources                               |
