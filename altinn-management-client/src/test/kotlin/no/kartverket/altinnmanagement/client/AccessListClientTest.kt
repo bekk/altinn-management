@@ -6,6 +6,8 @@ import no.kartverket.altinnmanagement.client.auth.AccessTokenProvider
 import no.kartverket.altinnmanagement.client.exception.AccessListAlreadyExistsException
 import no.kartverket.altinnmanagement.client.exception.AltinnException
 import no.kartverket.altinnmanagement.client.exception.AltinnRejectedException
+import no.kartverket.altinnmanagement.client.exception.InvalidPageTokenException
+import no.kartverket.altinnmanagement.client.exception.UnknownOrganisationException
 import no.kartverket.altinnmanagement.client.http.HttpMethod
 import no.kartverket.altinnmanagement.client.http.OutgoingRequest
 import no.kartverket.altinnmanagement.client.http.OutgoingResponse
@@ -69,6 +71,13 @@ class AccessListClientTest {
         { createAccessList("kv-ny", "Ny", null) },
         { updateAccessList("kv-ny", "Ny", null) },
         { deleteAccessList("kv-ny") },
+    )
+
+    // Every call on a list's members, which do not read what Altinn answers to a change
+    private val memberCalls: List<suspend ResourceRegistryClient.() -> Any?> = listOf(
+        { listAccessListMembers("kv-ny") },
+        { addAccessListMember("kv-ny", "991825827") },
+        { removeAccessListMember("kv-ny", "991825827") },
     )
 
     private fun client(accessTokenProvider: AccessTokenProvider? = tokens, answer: (OutgoingRequest) -> OutgoingResponse) =
@@ -223,6 +232,89 @@ class AccessListClientTest {
         assertNull(client { json(404, """{"title":"Not Found","status":404}""") }.getAccessList("kv-finnes-ikke"))
     }
 
+    private fun member(partyUuid: String, organisationNumber: String? = null): String {
+        val number = organisationNumber?.let { ""","urn:altinn:organization:identifier-no":"$it"""" }.orEmpty()
+        return """{"id":"urn:altinn:party:uuid:$partyUuid","since":"2026-11-20T10:15:30.123456+00:00",""" +
+            """"identifiers":{"urn:altinn:party:uuid":"$partyUuid","urn:altinn:party:id":50001234$number}}"""
+    }
+
+    @Test
+    fun `gives one page of members, with the organisation number only for an organisation, and the next page's token`(): Unit =
+        runBlocking {
+            val client = client { request ->
+                if (request.url.query == null) {
+                    json(200, """{"links":{"next":"https://elsewhere.example/members?token=eyJ2Ijo0Mn0"},"data":[${member("a1", "991825827")}]}""")
+                } else {
+                    json(200, """{"links":{},"data":[${member("b2")}]}""")
+                }
+            }
+
+            val first = client.listAccessListMembers("kv-ny")
+            val last = client.listAccessListMembers("kv-ny", first!!.nextPageToken)
+
+            val since = "2026-11-20T10:15:30.123456+00:00"
+            assertEquals(AccessListMemberPage(listOf(AccessListMember("991825827", since)), "eyJ2Ijo0Mn0"), first)
+            assertEquals(AccessListMemberPage(listOf(AccessListMember(null, since)), null), last)
+            assertEquals(listOf("$lists/kv-ny/members", "$lists/kv-ny/members?token=eyJ2Ijo0Mn0"), sent.map { it.url.toString() })
+            assertTrue(sent.all { it.headers["Authorization"] == "Bearer token" }, sent.toString())
+        }
+
+    @Test
+    fun `fails with InvalidPageTokenException when Altinn cannot read the page token or the list has changed`(): Unit = runBlocking {
+        for (status in listOf(400, 412)) {
+            assertFailsWith<InvalidPageTokenException> { client { json(status, "") }.listAccessListMembers("kv-ny", "eyJ2Ijo0Mn0") }
+        }
+        assertFailsWith<AltinnException> { client { json(400, "") }.listAccessListMembers("kv-ny") }
+    }
+
+    @Test
+    fun `gives no members when Altinn has no list with the id`(): Unit = runBlocking {
+        assertNull(client { json(404, "") }.listAccessListMembers("kv-finnes-ikke"))
+    }
+
+    @Test
+    fun `adds and removes an organisation by its URN, and tells whether Altinn has the list`(): Unit = runBlocking {
+        val client = client { request -> json(if ("finnes-ikke" in request.url.path) 404 else 200, """{"links":{},"data":[]}""") }
+
+        assertTrue(client.addAccessListMember("kv-ny", "991825827"))
+        assertTrue(client.removeAccessListMember("kv-ny", "991825827"))
+        assertEquals(false, client.addAccessListMember("kv-finnes-ikke", "991825827"))
+        assertEquals(false, client.removeAccessListMember("kv-finnes-ikke", "991825827"))
+
+        assertEquals(listOf(HttpMethod.POST, HttpMethod.DELETE), sent.take(2).map { it.method })
+        assertTrue(sent.take(2).all { it.url.toString() == "$lists/kv-ny/members" }, sent.toString())
+        assertTrue(sent.all { it.headers["Authorization"] == "Bearer token" }, sent.toString())
+        assertTrue(
+            sent.take(2).all { it.body!!.decodeToString() == """{"data":["urn:altinn:organization:identifier-no:991825827"]}""" },
+            sent.toString(),
+        )
+    }
+
+    @Test
+    fun `fails with UnknownOrganisationException when Altinn does not know an organisation`(): Unit = runBlocking {
+        val client = client {
+            json(400, """{"type":"urn:altinn:error:RR-00001","title":"One or more party references not found.","status":400,"code":"RR-00001"}""")
+        }
+
+        assertFailsWith<UnknownOrganisationException> { client.addAccessListMember("kv-ny", "991825827") }
+        assertFailsWith<UnknownOrganisationException> { client.removeAccessListMember("kv-ny", "991825827") }
+    }
+
+    @Test
+    fun `fails when Altinn answers members with an error, something else than members, or a next page without a token`(): Unit =
+        runBlocking {
+            val answers = listOf(
+                json(500, ""),
+                json(200, "[]"),
+                json(200, """{"links":{"next":"$lists/kv-ny/members"},"data":[]}"""),
+            )
+            for (answer in answers) {
+                assertFailsWith<AltinnException>(answer.toString()) { client { answer }.listAccessListMembers("kv-ny") }
+            }
+            assertFailsWith<AltinnException> { client { json(500, "") }.addAccessListMember("kv-ny", "991825827") }
+            assertFailsWith<AltinnException> { client { json(500, "") }.removeAccessListMember("kv-ny", "991825827") }
+        }
+
     @Test
     fun `refuses to read access lists without an AccessTokenProvider, before asking Altinn`(): Unit = runBlocking {
         val client = client(accessTokenProvider = null) { json(200, "") }
@@ -230,7 +322,7 @@ class AccessListClientTest {
         assertFailsWith<IllegalStateException> { client.listAccessLists() }
         assertFailsWith<IllegalStateException> { client.listAccessLists(geonorge) }
         assertFailsWith<IllegalStateException> { client.getAccessList("kv-a") }
-        for (write in writes) assertFailsWith<IllegalStateException> { client.write() }
+        for (write in writes + memberCalls) assertFailsWith<IllegalStateException> { client.write() }
         assertEquals(emptyList(), sent)
     }
 
@@ -241,8 +333,8 @@ class AccessListClientTest {
         assertFailsWith<AltinnException> { client.listAccessLists() }
         assertFailsWith<AltinnException> { client.listAccessLists(geonorge) }
         assertFailsWith<AltinnException> { client.getAccessList("kv-a") }
-        for (write in writes) assertFailsWith<AltinnException> { client.write() }
-        assertEquals(List(6) { "token" }, refused.map { it.value })
+        for (write in writes + memberCalls) assertFailsWith<AltinnException> { client.write() }
+        assertEquals(List(9) { "token" }, refused.map { it.value })
     }
 
     @Test

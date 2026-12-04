@@ -23,6 +23,13 @@ internal fun resource(values: List<String>?): ResourceId? {
     return resourceId("resource", value)
 }
 
+/** The page token in the query, or null when there is none. */
+internal fun pageToken(values: List<String>?): String? {
+    if (values == null) return null
+    return values.singleOrNull()?.takeIf { it.isNotEmpty() }
+        ?: throw InvalidRequestException(listOf(FieldError("pageToken", ValidationCode.INVALID_FORMAT, "pageToken must be sent once, and not be empty")))
+}
+
 /**
  * Altinn takes any id for a list, but ours follow the rule for a resource's id, since the same prefixes give access to
  * both.
@@ -53,3 +60,8 @@ internal fun accessListContent(id: String, body: AccessListRequest): AccessListF
 internal suspend fun ApplicationCall.newAccessListRequest(): NewAccessList = strictBody(NewAccessList.serializer())
 
 internal suspend fun ApplicationCall.accessListRequest(): AccessListRequest = strictBody(AccessListRequest.serializer())
+
+// Altinn checks only that there are 9 digits, not the check digit
+internal fun organisationNumber(name: String, value: String): String =
+    value.takeIf { it.length == 9 && it.all { c -> c in '0'..'9' } }
+        ?: throw InvalidRequestException(listOf(FieldError(name, ValidationCode.INVALID_FORMAT, "$name must be 9 digits")))

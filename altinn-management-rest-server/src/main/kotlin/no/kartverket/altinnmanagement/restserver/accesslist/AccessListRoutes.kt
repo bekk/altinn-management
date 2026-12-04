@@ -52,4 +52,24 @@ internal fun Route.accessLists(client: ResourceRegistryClient, externalFiltering
         val deleted = client.deleteAccessList(id) ?: throw ResourceNotFoundException("access list")
         call.respond(AccessList.from(deleted))
     }.describe(accessListDeleteOperation)
+
+    get("/api/accesslists/{id}/members") {
+        val pageToken = pageToken(call.queryParameters.getAll("pageToken"))
+        val page = client.listAccessListMembers(call.pathParameters["id"]!!, pageToken) ?: throw ResourceNotFoundException("access list")
+        call.respond(AccessListMemberPage.from(page))
+    }.describe(accessListMembersListOperation)
+
+    put("/api/accesslists/{id}/members/{organisationNumber}") {
+        val id = accessListId("id", call.pathParameters["id"]!!)
+        val organisationNumber = organisationNumber("organisationNumber", call.pathParameters["organisationNumber"]!!)
+        if (!client.addAccessListMember(id, organisationNumber)) throw ResourceNotFoundException("access list")
+        call.respond(HttpStatusCode.NoContent)
+    }.describe(accessListMemberAddOperation)
+
+    delete("/api/accesslists/{id}/members/{organisationNumber}") {
+        val id = accessListId("id", call.pathParameters["id"]!!)
+        val organisationNumber = organisationNumber("organisationNumber", call.pathParameters["organisationNumber"]!!)
+        if (!client.removeAccessListMember(id, organisationNumber)) throw ResourceNotFoundException("access list")
+        call.respond(HttpStatusCode.NoContent)
+    }.describe(accessListMemberRemoveOperation)
 }

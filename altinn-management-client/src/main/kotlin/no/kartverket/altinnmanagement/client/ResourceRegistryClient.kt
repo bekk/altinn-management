@@ -11,7 +11,9 @@ import no.kartverket.altinnmanagement.client.auth.AccessTokenProvider
 import no.kartverket.altinnmanagement.client.exception.AccessListAlreadyExistsException
 import no.kartverket.altinnmanagement.client.exception.AltinnException
 import no.kartverket.altinnmanagement.client.exception.AltinnRejectedException
+import no.kartverket.altinnmanagement.client.exception.InvalidPageTokenException
 import no.kartverket.altinnmanagement.client.exception.ResourceAlreadyExistsException
+import no.kartverket.altinnmanagement.client.exception.UnknownOrganisationException
 import no.kartverket.altinnmanagement.client.exception.UnsupportedPolicyException
 import no.kartverket.altinnmanagement.client.http.Http
 import no.kartverket.altinnmanagement.client.http.HttpMethod
@@ -322,6 +324,64 @@ public class ResourceRegistryClient(
         return parse(response, AltinnAccessList.serializer()).toAccessList()
     }
 
+    /**
+     * One page of the members of Kartverket's access list [id], the first when [pageToken] is null, or null when
+     * Kartverket has no list with this id. Throws [InvalidPageTokenException] when Altinn will not take [pageToken],
+     * and [IllegalStateException] when this client has no [AccessTokenProvider].
+     */
+    public suspend fun listAccessListMembers(id: String, pageToken: String? = null): AccessListMemberPage? {
+        val tokens = tokens()
+        val query = pageToken?.let { "?token=${URLEncoder.encode(it, Charsets.UTF_8)}" }.orEmpty()
+        val response = readWithToken(tokens, URI("${membersUrl(id)}$query"))
+        if (response.statusCode == 404) return null
+        // A token Altinn cannot read gives 400, and one from before the list changed gives 412
+        if (pageToken != null && response.statusCode in listOf(400, 412)) {
+            throw InvalidPageTokenException(response.statusCode, response.body.decodeToString())
+        }
+        if (response.statusCode != 200) throw failed(response)
+        val page = parse(response, AltinnAccessListMemberPage.serializer())
+        return AccessListMemberPage(page.data.map { it.toAccessListMember() }, page.links.next?.let { nextPageToken(it, response) })
+    }
+
+    /**
+     * Adds the organisation to Kartverket's access list [id], doing nothing when it is already on it. Returns false when
+     * Kartverket has no list with this id. Throws [UnknownOrganisationException] when Altinn does not know the
+     * organisation, [AltinnRejectedException] when Altinn would not take the change, and [IllegalStateException] when
+     * this client has no [AccessTokenProvider].
+     */
+    public suspend fun addAccessListMember(id: String, organisationNumber: String): Boolean =
+        changeMember(HttpMethod.POST, id, organisationNumber)
+
+    /**
+     * Removes the organisation from Kartverket's access list [id], doing nothing when it is not on it. Returns false
+     * when Kartverket has no list with this id. Throws [UnknownOrganisationException] when Altinn does not know the
+     * organisation, [AltinnRejectedException] when Altinn would not take the change, and [IllegalStateException] when
+     * this client has no [AccessTokenProvider].
+     */
+    public suspend fun removeAccessListMember(id: String, organisationNumber: String): Boolean =
+        changeMember(HttpMethod.DELETE, id, organisationNumber)
+
+    // Altinn answers with the members after the change, which is left unread
+    private suspend fun changeMember(method: HttpMethod, id: String, organisationNumber: String): Boolean {
+        val tokens = tokens()
+        val members = AltinnAccessListMembers(listOf("$ORGANISATION_NUMBER_URN:$organisationNumber"))
+        val request = OutgoingRequest(
+            method = method,
+            url = membersUrl(id),
+            headers = mapOf("Content-Type" to "application/json", "Accept" to "application/json"),
+            body = Http.json.encodeToString(AltinnAccessListMembers.serializer(), members).encodeToByteArray(),
+        )
+        val response = try {
+            sendWrite(tokens, request) { it == 200 || it == 404 }
+        } catch (e: AltinnRejectedException) {
+            if (errorCode(e.responseBody) == PARTY_NOT_FOUND) throw UnknownOrganisationException(e.statusCode, e.responseBody)
+            throw e
+        }
+        return response.statusCode == 200
+    }
+
+    private fun membersUrl(id: String) = URI("${accessListUrl(id)}/members")
+
     // Altinn's PUT both creates and changes, so the condition "*" on whether the list exists says which one it may do.
     // When the condition fails, Altinn answers 412 and changes nothing
     private suspend fun putAccessList(id: String, name: String, description: String?, condition: String): OutgoingResponse {
@@ -411,6 +471,13 @@ public class ResourceRegistryClient(
         const val ACCESS_LIST_PATH = "/resourceregistry/api/v1/access-lists/$KARTVERKET_ORGCODE"
 
         private const val TARGET = "Altinn Resource Registry"
+
+        private const val PARTY_NOT_FOUND = "RR-00001"
+
+        private fun errorCode(body: String?): String? {
+            val json = body?.let { runCatching { Http.json.parseToJsonElement(it) }.getOrNull() } as? JsonObject
+            return (json?.get("code") as? JsonPrimitive)?.content
+        }
 
         /**
          * Altinn answers 400 to a resource it will not take, and 401 with `InvalidPrefix` to scopes that do not start
