@@ -13,6 +13,7 @@ import no.kartverket.altinnmanagement.client.exception.AltinnManagementException
 import no.kartverket.altinnmanagement.client.exception.AltinnRejectedException
 import no.kartverket.altinnmanagement.client.exception.InvalidPageTokenException
 import no.kartverket.altinnmanagement.client.exception.ResourceAlreadyExistsException
+import no.kartverket.altinnmanagement.client.exception.ResourceNotWithdrawnException
 import no.kartverket.altinnmanagement.client.exception.UnknownOrganisationException
 import no.kartverket.altinnmanagement.client.exception.UnsupportedPolicyException
 import no.kartverket.altinnmanagement.restserver.InvalidRequestException
@@ -52,6 +53,9 @@ internal fun StatusPagesConfig.errorResponses() {
     }
     exception<AccessListAlreadyExistsException> { call, _ ->
         call.respondProblem(ProblemType.CONFLICT, HttpStatusCode.Conflict, "Altinn already has an access list with this id")
+    }
+    exception<ResourceNotWithdrawnException> { call, _ ->
+        call.respondProblem(ProblemType.CONFLICT, HttpStatusCode.Conflict, "The resource is not withdrawn")
     }
     exception<AltinnRejectedException> { call, cause ->
         call.application.log.warn("Altinn rejected the change: statusCode=${cause.statusCode}")

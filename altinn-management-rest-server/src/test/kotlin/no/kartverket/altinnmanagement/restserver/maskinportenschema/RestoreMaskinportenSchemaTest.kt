@@ -78,11 +78,11 @@ class RestoreMaskinportenSchemaTest {
     }
 
     @Test
-    fun `sets the same values on a resource that is not withdrawn`() =
+    fun `gives 409 when the resource is not withdrawn, without changing anything`() =
         testServer(altinn(resource = resourceJson().replace("\"Completed\"", "\"Active\""))) {
-            assertEquals(HttpStatusCode.OK, restore().status)
+            restore().assertProblem(ErrorResponse.of(ProblemType.CONFLICT, HttpStatusCode.Conflict, "The resource is not withdrawn"))
 
-            assertEquals(restoredResource, sentResource)
+            assertTrue(puts.isEmpty(), "A resource was put: $puts")
         }
 
     @Test

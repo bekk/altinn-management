@@ -376,8 +376,8 @@ internal val maskinportenSchemaRestoreOperation: Operation.Builder.() -> Unit = 
     summary = "Restore a withdrawn MaskinportenSchema"
     description = "Undoes a withdrawal: makes the MaskinportenSchema `delegable` and `visible` again and sets its " +
         "`status` to `Completed`, since Altinn keeps no record of the status it had before. The rest is kept as it is. " +
-        "A MaskinportenSchema that is not withdrawn gets the same values. Like `PUT`, it only works on Kartverket's " +
-        "MaskinportenSchemas."
+        "A MaskinportenSchema that is not withdrawn gives `409`, and is not changed. Like `PUT`, it only works on " +
+        "Kartverket's MaskinportenSchemas."
 
     parameters {
         idPath("kv-matrikkel-brukernavn")
@@ -407,6 +407,11 @@ internal val maskinportenSchemaRestoreOperation: Operation.Builder.() -> Unit = 
         notFound(
             "Kartverket has no MaskinportenSchema with this id in Altinn.",
             "There is no MaskinportenSchema with this id",
+        )
+
+        conflict(
+            "The MaskinportenSchema is not withdrawn, so there is nothing to restore. Nothing was changed.",
+            "The resource is not withdrawn",
         )
 
         badGateway(
