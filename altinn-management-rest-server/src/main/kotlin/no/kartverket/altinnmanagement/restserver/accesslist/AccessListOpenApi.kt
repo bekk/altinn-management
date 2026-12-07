@@ -418,7 +418,10 @@ private val invalidResourceIdExample = "InvalidResourceId" to validationError(in
 internal val accessListConnectionsOperation: Operation.Builder.() -> Unit = {
     summary = "List the resources an access list is connected to"
     description = "Gets the resources Kartverket's access list with this id is connected to, from every page Altinn " +
-        "gives, with the actions each connection is for."
+        "gives, with the actions each connection is for. When filtering is on, this API only returns the connections " +
+        "to resources the calling app has access to, by the resource's id. Unlike the lists of resources, it does not " +
+        "check the resources' scopes. This API reads which app is calling from the `X-Forwarded-Client-Cert` header, " +
+        "which Istio usually sets."
 
     parameters {
         path("id") {
@@ -426,12 +429,14 @@ internal val accessListConnectionsOperation: Operation.Builder.() -> Unit = {
             description = "The list's id, for example `kv-matrikkel-kunder`. Altinn matches it exactly, case included."
             schema = JsonSchema(type = JsonType.STRING)
         }
+        clientCertificate()
         requestId()
     }
 
     responses {
         HttpStatusCode.OK {
-            description = "The list's connections. Empty if it is connected to no resource."
+            description = "The list's connections, and when filtering is on, only those to resources the calling app " +
+                "has access to. Empty if there are none."
             headers { requestId() }
             ContentType.Application.Json {
                 schema = JsonSchema(type = JsonType.ARRAY, items = ReferenceOr.Value(jsonSchema<AccessListConnection>()))
@@ -439,10 +444,18 @@ internal val accessListConnectionsOperation: Operation.Builder.() -> Unit = {
             }
         }
 
+        badRequest(
+            "Filtering is on and the `X-Forwarded-Client-Cert` header is missing, so this API cannot tell which app " +
+                "is calling.",
+            missingClientCertificateExample,
+        )
+
         notFound("Kartverket has no access list with this id in Altinn.", "There is no access list with this id")
 
         badGateway(
-            "This API could not get an answer from Altinn, or a token from Maskinporten. Your request did not cause it.",
+            "This API could not get an answer from Altinn, a token from Maskinporten, or an answer from the service " +
+                "that says which resources the calling app has access to. Your request did not cause it.",
+            filteringErrorExample,
         )
 
         internalError()

@@ -1,6 +1,7 @@
 package no.kartverket.altinnmanagement.restserver.filtering
 
 import no.kartverket.altinnmanagement.client.AccessList
+import no.kartverket.altinnmanagement.client.AccessListConnection
 import no.kartverket.altinnmanagement.client.GenericAccessResource
 import no.kartverket.altinnmanagement.client.MaskinportenSchema
 import no.kartverket.altinnmanagement.client.MultilingualText
@@ -44,6 +45,13 @@ class AccessFilterTest {
         assertTrue(filter.allows(accessList("res-exact")))
         assertFalse(filter.allows(accessList("res-exact-2")))
         assertFalse(filter.allows(accessList("kv-matrikkel-kunder")))
+    }
+
+    @Test
+    fun `allows a connection when it allows the resource's id, in exact or under a prefix`() {
+        assertTrue(filter.allows(connection("res-exact")))
+        assertTrue(filter.allows(connection("res-prefix-demo")))
+        assertFalse(filter.allows(connection("kv-matrikkel-api")))
     }
 
     @Test
@@ -116,4 +124,6 @@ class AccessFilterTest {
     private val noText = MultilingualText(en = null, nb = null, nn = null)
 
     private fun accessList(id: String) = AccessList(id, urn = null, name = null, description = null, createdAt = null, updatedAt = null)
+
+    private fun connection(resourceId: String) = AccessListConnection(resourceId, actions = emptyList(), createdAt = "", updatedAt = "")
 }

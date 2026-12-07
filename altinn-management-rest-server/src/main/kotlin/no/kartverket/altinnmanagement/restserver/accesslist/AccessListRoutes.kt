@@ -76,8 +76,10 @@ internal fun Route.accessLists(client: ResourceRegistryClient, externalFiltering
     }.describe(accessListMemberRemoveOperation)
 
     get("/api/accesslists/{id}/resources") {
+        val certificate = clientCertificate(call.request.headers[CLIENT_CERTIFICATE_HEADER], required = externalFiltering.isOn)
+        val filter = externalFiltering.filterFor(certificate)
         val connections = client.listAccessListConnections(call.pathParameters["id"]!!) ?: throw ResourceNotFoundException("access list")
-        call.respond(connections.map(AccessListConnection::from))
+        call.respond(connections.allowedBy(filter) { allows(it) }.map(AccessListConnection::from))
     }.describe(accessListConnectionsOperation)
 
     put("/api/accesslists/{id}/resources/{resourceId}") {
