@@ -5581,13 +5581,21 @@
         "/api/accesslists/{id}/resources": {
             "get": {
                 "summary": "List the resources an access list is connected to",
-                "description": "Gets the resources Kartverket's access list with this id is connected to, from every page Altinn gives, with the actions each connection is for.",
+                "description": "Gets the resources Kartverket's access list with this id is connected to, from every page Altinn gives, with the actions each connection is for. When filtering is on, this API only returns the connections to resources the calling app has access to, by the resource's id. Unlike the lists of resources, it does not check the resources' scopes. This API reads which app is calling from the `X-Forwarded-Client-Cert` header, which Istio usually sets.",
                 "parameters": [
                     {
                         "name": "id",
                         "in": "path",
                         "description": "The list's id, for example `kv-matrikkel-kunder`. Altinn matches it exactly, case included.",
                         "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "X-Forwarded-Client-Cert",
+                        "in": "header",
+                        "description": "Says which app is calling. Istio usually sets it on every call, so the app does not. This API requires it when filtering is on.",
                         "schema": {
                             "type": "string"
                         }
@@ -5604,7 +5612,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "The list's connections. Empty if it is connected to no resource.",
+                        "description": "The list's connections, and when filtering is on, only those to resources the calling app has access to. Empty if there are none.",
                         "headers": {
                             "X-Request-ID": {
                                 "description": "The id of this call in this API's logs: the `X-Request-Id` you sent, or a new one.",
@@ -5634,6 +5642,41 @@
                                                 "updatedAt": "2026-11-21T08:00:00.000000+00:00"
                                             }
                                         ]
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Filtering is on and the `X-Forwarded-Client-Cert` header is missing, so this API cannot tell which app is calling.",
+                        "headers": {
+                            "X-Request-ID": {
+                                "description": "The id of this call in this API's logs: the `X-Request-Id` you sent, or a new one.",
+                                "required": true,
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "examples": {
+                                    "MissingClientCertificate": {
+                                        "value": {
+                                            "type": "tag:kartverket.no,2026:validation-error",
+                                            "title": "Validation failed",
+                                            "status": 400,
+                                            "errors": [
+                                                {
+                                                    "field": "X-Forwarded-Client-Cert",
+                                                    "code": "MISSING",
+                                                    "message": "X-Forwarded-Client-Cert is required"
+                                                }
+                                            ]
+                                        }
                                     }
                                 }
                             }
@@ -5669,7 +5712,7 @@
                         }
                     },
                     "502": {
-                        "description": "This API could not get an answer from Altinn, or a token from Maskinporten. Your request did not cause it.",
+                        "description": "This API could not get an answer from Altinn, a token from Maskinporten, or an answer from the service that says which resources the calling app has access to. Your request did not cause it.",
                         "headers": {
                             "X-Request-ID": {
                                 "description": "The id of this call in this API's logs: the `X-Request-Id` you sent, or a new one.",
@@ -5691,6 +5734,14 @@
                                             "title": "A service this API depends on failed",
                                             "status": 502,
                                             "detail": "The call to Altinn failed"
+                                        }
+                                    },
+                                    "FilteringError": {
+                                        "value": {
+                                            "type": "tag:kartverket.no,2026:upstream-error",
+                                            "title": "A service this API depends on failed",
+                                            "status": 502,
+                                            "detail": "The call to the filtering service failed"
                                         }
                                     }
                                 }

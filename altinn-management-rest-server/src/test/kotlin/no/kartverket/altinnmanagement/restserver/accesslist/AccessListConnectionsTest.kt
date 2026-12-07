@@ -2,6 +2,7 @@ package no.kartverket.altinnmanagement.restserver.accesslist
 
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
@@ -15,6 +16,7 @@ import kotlinx.serialization.json.Json
 import no.kartverket.altinnmanagement.client.http.HttpMethod
 import no.kartverket.altinnmanagement.client.http.OutgoingRequest
 import no.kartverket.altinnmanagement.restserver.assertProblem
+import no.kartverket.altinnmanagement.restserver.filtering.CLIENT_CERTIFICATE_HEADER
 import no.kartverket.altinnmanagement.restserver.problem.ErrorResponse
 import no.kartverket.altinnmanagement.restserver.problem.ProblemType
 import no.kartverket.altinnmanagement.restserver.testServer
@@ -49,6 +51,30 @@ class AccessListConnectionsTest {
             assertEquals(listOf(connection), Json.decodeFromString(ListSerializer(AccessListConnection.serializer()), response.bodyAsText()))
             assertEquals("$ALTINN_LISTS/kv-liste/resource-connections", sent.single().url.toString())
         }
+
+    @Test
+    fun `lists only the connections to resources the calling app has access to, by exact id or prefix`() {
+        val connections = listOf("kv-geonorge", "nrl-a", "kv-matrikkel-api").joinToString { altinnConnection.replace("kv-geonorge", it) }
+        testServer(
+            altinn = altinnAnswering(sent, 200, """{"links":{},"data":[$connections]}"""),
+            filtering = filteringAllowing("""{"exact":["kv-geonorge"],"prefix":["nrl-"]}"""),
+        ) {
+            val response = client.get("/api/accesslists/kv-liste/resources") { header(CLIENT_CERTIFICATE_HEADER, CERTIFICATE) }
+
+            val resources = Json.decodeFromString(ListSerializer(AccessListConnection.serializer()), response.bodyAsText()).map { it.resourceId }
+            assertEquals(listOf("kv-geonorge", "nrl-a"), resources)
+        }
+    }
+
+    @Test
+    fun `gives 400 for the connections when filtering is on and X-Forwarded-Client-Cert is missing, without asking Altinn`() = testServer(
+        altinn = altinnAnswering(sent, 200, """{"links":{},"data":[$altinnConnection]}"""),
+        filtering = filteringAllowing("""{"exact":["kv-geonorge"],"prefix":[]}"""),
+    ) {
+        client.get("/api/accesslists/kv-liste/resources").assertProblem(missingClientCertificate)
+
+        assertTrue(sent.isEmpty(), "Altinn was called: $sent")
+    }
 
     @Test
     fun `gives 404 for the connections of a list Kartverket does not have`() = testServer(altinnAnswering(sent, 404)) {
