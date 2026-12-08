@@ -372,6 +372,57 @@ internal val maskinportenSchemaWithdrawOperation: Operation.Builder.() -> Unit =
     }
 }
 
+internal val maskinportenSchemaRestoreOperation: Operation.Builder.() -> Unit = {
+    summary = "Restore a withdrawn MaskinportenSchema"
+    description = "Undoes a withdrawal: makes the MaskinportenSchema `delegable` and `visible` again and sets its " +
+        "`status` to `Completed`, since Altinn keeps no record of the status it had before. The rest is kept as it is. " +
+        "A MaskinportenSchema that is not withdrawn gives `409`, and is not changed. Like `PUT`, it only works on " +
+        "Kartverket's MaskinportenSchemas."
+
+    parameters {
+        idPath("kv-matrikkel-brukernavn")
+        requestId()
+    }
+
+    responses {
+        HttpStatusCode.OK {
+            description = "The MaskinportenSchema as this API sent it to Altinn, since Altinn answers a change without a body."
+            headers { requestId() }
+            ContentType.Application.Json {
+                schema = jsonSchema<MaskinportenSchema>()
+                example(
+                    "MaskinportenSchema",
+                    exampleMaskinportenSchema.copy(status = "Completed", delegable = true, visible = true),
+                )
+            }
+        }
+
+        badRequest(
+            "The id is not valid, or Altinn rejected the resource, which it checks as a whole. Nothing " +
+                "was changed.",
+            invalidIdExample,
+            rejectedByAltinnExample("Altinn rejected the change: Title: Missing title in english en"),
+        )
+
+        notFound(
+            "Kartverket has no MaskinportenSchema with this id in Altinn.",
+            "There is no MaskinportenSchema with this id",
+        )
+
+        conflict(
+            "The MaskinportenSchema is not withdrawn, so there is nothing to restore. Nothing was changed.",
+            "The resource is not withdrawn",
+        )
+
+        badGateway(
+            "This API could not get an answer from Altinn, or a token from Maskinporten. Your request " +
+                "did not cause it, and the resource may or may not have been restored.",
+        )
+
+        internalError()
+    }
+}
+
 internal val maskinportenSchemaPolicyPutOperation: Operation.Builder.() -> Unit = {
     summary = "Give a MaskinportenSchema its policy"
     description = "Uploads to Altinn the policy every MaskinportenSchema gets, in place of any policy the resource " +

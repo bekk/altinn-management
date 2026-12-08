@@ -6,6 +6,7 @@ import no.kartverket.altinnmanagement.client.auth.AccessTokenProvider
 import no.kartverket.altinnmanagement.client.exception.AltinnException
 import no.kartverket.altinnmanagement.client.exception.AltinnRejectedException
 import no.kartverket.altinnmanagement.client.exception.ResourceAlreadyExistsException
+import no.kartverket.altinnmanagement.client.exception.ResourceNotWithdrawnException
 import no.kartverket.altinnmanagement.client.http.HttpMethod
 import no.kartverket.altinnmanagement.client.http.OutgoingHttpClient
 import no.kartverket.altinnmanagement.client.http.OutgoingRequest
@@ -68,6 +69,7 @@ class ResourceRegistryClientTest {
         { getMaskinportenSchema(it) },
         { updateMaskinportenSchema(it) { MaskinportenSchemaContent(listOf("kartverk:a"), text, text, text, null, emptyList(), emptyList()) } },
         { withdrawMaskinportenSchema(it) },
+        { restoreMaskinportenSchema(it) },
         { setMaskinportenSchemaAccessListMode(it, AccessListMode.ENABLED) },
         { setMaskinportenSchemaPolicy(it).takeIf { set -> set } },
     )
@@ -76,6 +78,7 @@ class ResourceRegistryClientTest {
         { getGenericAccessResource(it) },
         { updateGenericAccessResource(it) { GenericAccessResourceContent(text, text, text, null, emptyList(), emptyList()) } },
         { withdrawGenericAccessResource(it) },
+        { restoreGenericAccessResource(it, delegable = true) },
         { setGenericAccessResourceAccessListMode(it, AccessListMode.ENABLED) },
         { setGenericAccessResourcePolicy(it, policy).takeIf { set -> set } },
         { getGenericAccessResourcePolicy(it) },
@@ -130,6 +133,24 @@ class ResourceRegistryClientTest {
         }
         assertNothingChanged()
         assertTrue(sent.none { it.url.path.endsWith("/policy") }, "Asked Altinn for a policy: $sent")
+    }
+
+    @Test
+    fun `refuses to restore a resource that is not withdrawn, and changes nothing`(): Unit = runBlocking {
+        val restores: List<Pair<String, suspend ResourceRegistryClient.() -> Any?>> = listOf(
+            "MaskinportenSchema" to { restoreMaskinportenSchema(id) },
+            "GenericAccessResource" to { restoreGenericAccessResource(id, delegable = true) },
+        )
+
+        for ((type, restore) in restores) {
+            for (status in listOf("\"Completed\"", "\"Deprecated\"", "null")) {
+                val resource = resourceJson(type).replace("\"Completed\"", status)
+
+                val e = assertFailsWith<ResourceNotWithdrawnException> { client(resource = json(200, resource)).restore() }
+                assertEquals(id, e.resourceId)
+            }
+        }
+        assertNothingChanged()
     }
 
     @Test
