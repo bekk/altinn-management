@@ -57,6 +57,12 @@ internal fun Route.maskinportenSchemas(client: ResourceRegistryClient, externalF
         call.respond(MaskinportenSchema.from(schema))
     }.describe(maskinportenSchemaWithdrawOperation)
 
+    put("/api/maskinportenschemas/{id}/restore") {
+        val id = resourceId("id", call.pathParameters["id"]!!)
+        val schema = client.restoreMaskinportenSchema(id) ?: throw ResourceNotFoundException("MaskinportenSchema")
+        call.respond(MaskinportenSchema.from(schema))
+    }.describe(maskinportenSchemaRestoreOperation)
+
     put("/api/maskinportenschemas/{id}/accesslistmode") {
         val id = resourceId("id", call.pathParameters["id"]!!)
         val mode = call.accessListMode()
