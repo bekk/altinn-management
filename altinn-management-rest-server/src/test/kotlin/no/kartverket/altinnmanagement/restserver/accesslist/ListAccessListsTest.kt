@@ -13,14 +13,11 @@ import no.kartverket.altinnmanagement.client.support.response
 import no.kartverket.altinnmanagement.restserver.TEST_TOKEN
 import no.kartverket.altinnmanagement.restserver.assertProblem
 import no.kartverket.altinnmanagement.restserver.filtering.CLIENT_CERTIFICATE_HEADER
-import no.kartverket.altinnmanagement.restserver.filtering.ExternalFiltering
-import no.kartverket.altinnmanagement.restserver.filtering.ExternalFilteringClient
 import no.kartverket.altinnmanagement.restserver.problem.ErrorResponse
 import no.kartverket.altinnmanagement.restserver.problem.FieldError
 import no.kartverket.altinnmanagement.restserver.problem.ProblemType
 import no.kartverket.altinnmanagement.restserver.problem.ValidationCode
 import no.kartverket.altinnmanagement.restserver.testServer
-import java.net.URI
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -28,8 +25,6 @@ import kotlin.test.assertTrue
 class ListAccessListsTest {
 
     private val sent = mutableListOf<OutgoingRequest>()
-
-    private val certificate = "Hash=abc;Subject=\"\";URI=spiffe://cluster.local/ns/matrikkel/sa/matrikkel-api"
 
     private fun list(id: String, connections: String = "") = """
         {"urn":"urn:altinn:access-list:kv:$id","identifier":"$id","name":"Kunder","description":"","createdAt":"2026-11-20T10:15:30.123456+00:00","updatedAt":"2026-11-21T08:00:00+00:00"$connections}
@@ -50,13 +45,6 @@ class ListAccessListsTest {
         sent += request
         response(200, "application/json", lists.joinToString(prefix = """{"links":{},"data":[""", postfix = "]}"))
     }
-
-    private fun filteringAllowing(resources: String) = ExternalFiltering(
-        ExternalFilteringClient(
-            URI("https://filtering.test/altinn"),
-            OutgoingHttpClient { response(200, "application/json", """{"result":{"scopes":{"exact":[],"prefix":[]},"resources":$resources}}""") },
-        ),
-    )
 
     private suspend fun HttpResponse.accessLists(): List<AccessList> =
         Json.decodeFromString(ListSerializer(AccessList.serializer()), bodyAsText())
@@ -83,7 +71,7 @@ class ListAccessListsTest {
         altinn = altinn("kv-matrikkel-kunder", "nrl-kunder", "res-exact"),
         filtering = filteringAllowing("""{"exact":["res-exact"],"prefix":["nrl-"]}"""),
     ) {
-        val response = client.get("/api/accesslists") { header(CLIENT_CERTIFICATE_HEADER, certificate) }
+        val response = client.get("/api/accesslists") { header(CLIENT_CERTIFICATE_HEADER, CERTIFICATE) }
 
         assertEquals(listOf("nrl-kunder", "res-exact"), response.accessLists().map { it.accessListId })
     }
@@ -103,7 +91,7 @@ class ListAccessListsTest {
         altinn = altinnConnecting("kv-a" to true, "kv-b" to true, "nrl-a" to true, "nrl-c" to false),
         filtering = filteringAllowing("""{"exact":["kv-b"],"prefix":["nrl-"]}"""),
     ) {
-        val response = client.get("/api/accesslists?resource=kv-geonorge") { header(CLIENT_CERTIFICATE_HEADER, certificate) }
+        val response = client.get("/api/accesslists?resource=kv-geonorge") { header(CLIENT_CERTIFICATE_HEADER, CERTIFICATE) }
 
         assertEquals(listOf("kv-b", "nrl-a"), response.accessLists().map { it.accessListId })
     }
@@ -126,13 +114,7 @@ class ListAccessListsTest {
     @Test
     fun `gives 400 when filtering is on and X-Forwarded-Client-Cert is missing, without asking Altinn`() =
         testServer(altinn("nrl-kunder"), filteringAllowing("""{"exact":[],"prefix":["nrl-"]}""")) {
-            client.get("/api/accesslists").assertProblem(
-                ErrorResponse.of(
-                    ProblemType.VALIDATION_ERROR,
-                    HttpStatusCode.BadRequest,
-                    errors = listOf(FieldError(CLIENT_CERTIFICATE_HEADER, ValidationCode.MISSING, "$CLIENT_CERTIFICATE_HEADER is required")),
-                ),
-            )
+            client.get("/api/accesslists").assertProblem(missingClientCertificate)
 
             assertTrue(sent.isEmpty(), "Altinn was called: $sent")
         }
