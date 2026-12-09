@@ -31,8 +31,8 @@ internal fun pageToken(values: List<String>?): String? {
 }
 
 /**
- * Altinn takes any id for a list, but ours follow the rule for a resource's id, since the same prefixes give access to
- * both.
+ * Altinn takes any id for a list, but ours follow the rule for a resource's id, since the same `exact` ids and
+ * prefixes give access to both.
  */
 internal fun accessListId(name: String, value: String): String = resourceId(name, value).value
 
@@ -65,3 +65,6 @@ internal suspend fun ApplicationCall.accessListRequest(): AccessListRequest = st
 internal fun organisationNumber(name: String, value: String): String =
     value.takeIf { it.length == 9 && it.all { c -> c in '0'..'9' } }
         ?: throw InvalidRequestException(listOf(FieldError(name, ValidationCode.INVALID_FORMAT, "$name must be 9 digits")))
+
+internal suspend fun ApplicationCall.accessListConnectionRequest(): AccessListConnectionRequest =
+    strictBody(AccessListConnectionRequest.serializer())

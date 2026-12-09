@@ -115,6 +115,7 @@ setting them yourself.
 | `GET /api/maskinportenschemas/{id}`                         | Gets a MaskinportenSchema                                               |
 | `PUT /api/maskinportenschemas/{id}`                         | Changes a MaskinportenSchema                                            |
 | `PUT /api/maskinportenschemas/{id}/withdraw`                | Withdraws a MaskinportenSchema                                          |
+| `PUT /api/maskinportenschemas/{id}/restore`                 | Restores a withdrawn MaskinportenSchema                                 |
 | `PUT /api/maskinportenschemas/{id}/accesslistmode`          | Turns access lists on or off for a MaskinportenSchema                   |
 | `PUT /api/maskinportenschemas/{id}/policy`                  | Gives a MaskinportenSchema the policy every MaskinportenSchema gets     |
 | `GET /api/genericaccessresources`                           | Lists Kartverket's GenericAccessResources                               |
@@ -122,6 +123,7 @@ setting them yourself.
 | `GET /api/genericaccessresources/{id}`                      | Gets a GenericAccessResource                                            |
 | `PUT /api/genericaccessresources/{id}`                      | Changes a GenericAccessResource                                         |
 | `PUT /api/genericaccessresources/{id}/withdraw`             | Withdraws a GenericAccessResource                                       |
+| `PUT /api/genericaccessresources/{id}/restore`              | Restores a withdrawn GenericAccessResource                              |
 | `PUT /api/genericaccessresources/{id}/accesslistmode`       | Turns access lists on or off for a GenericAccessResource                |
 | `PUT /api/genericaccessresources/{id}/policy`               | Sets or replaces the policy of a GenericAccessResource                  |
 | `GET /api/genericaccessresources/{id}/policy`               | Gets the policy of a GenericAccessResource                              |
@@ -134,14 +136,18 @@ setting them yourself.
 | `GET /api/accesslists/{id}/members`                         | Lists the members of an access list, a page at a time                   |
 | `PUT /api/accesslists/{id}/members/{organisationNumber}`    | Adds an organisation to an access list                                  |
 | `DELETE /api/accesslists/{id}/members/{organisationNumber}` | Removes an organisation from an access list                             |
+| `GET /api/accesslists/{id}/resources`                       | Lists the resources an access list is connected to                      |
+| `PUT /api/accesslists/{id}/resources/{resourceId}`          | Connects an access list to a resource, or changes its actions           |
+| `DELETE /api/accesslists/{id}/resources/{resourceId}`       | Disconnects an access list from a resource                              |
 | `GET /openapi`                                              | The OpenAPI spec as JSON                                                |
 | `GET /health/live`                                          | Liveness probe for the platform, left out of the spec                   |
 
 The server does no authentication itself: the platform checks the calling app before a call reaches it. When
 filtering is on, the server sends the caller's `X-Forwarded-Client-Cert` header, which Istio sets, to the filtering
 service, which says which resources and scopes the caller has access to. A list then shows a resource only when the
-caller has access to it and to all its scopes, and an access list only when its id starts with one of the caller's
-prefixes for resources.
+caller has access to it and to all its scopes, an access list only when its id is one of the caller's `exact`
+resource ids or starts with one of its prefixes for resources, and an access list's connection only when the caller
+has access to the resource's id.
 
 Every call gets a request id: the caller's `X-Request-Id` header, or a new UUID when it is missing or not safe to log.
 The server logs it on every line of the call as `request_id`, and sends it back in the response's `X-Request-Id`

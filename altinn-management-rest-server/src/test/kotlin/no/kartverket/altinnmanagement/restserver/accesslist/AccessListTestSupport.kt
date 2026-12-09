@@ -7,10 +7,14 @@ import kotlinx.serialization.json.Json
 import no.kartverket.altinnmanagement.client.http.OutgoingHttpClient
 import no.kartverket.altinnmanagement.client.http.OutgoingRequest
 import no.kartverket.altinnmanagement.client.support.response
+import no.kartverket.altinnmanagement.restserver.filtering.CLIENT_CERTIFICATE_HEADER
+import no.kartverket.altinnmanagement.restserver.filtering.ExternalFiltering
+import no.kartverket.altinnmanagement.restserver.filtering.ExternalFilteringClient
 import no.kartverket.altinnmanagement.restserver.problem.ErrorResponse
 import no.kartverket.altinnmanagement.restserver.problem.FieldError
 import no.kartverket.altinnmanagement.restserver.problem.ProblemType
 import no.kartverket.altinnmanagement.restserver.problem.ValidationCode
+import java.net.URI
 
 internal const val ALTINN_LISTS = "https://platform.tt02.altinn.no/resourceregistry/api/v1/access-lists/kv"
 
@@ -40,4 +44,20 @@ internal fun invalidId(field: String) = ErrorResponse.of(
     ProblemType.VALIDATION_ERROR,
     HttpStatusCode.BadRequest,
     errors = listOf(FieldError(field, ValidationCode.INVALID_FORMAT, "$field must be 4 or more of a-z, 0-9, _ and -")),
+)
+
+internal const val CERTIFICATE = "Hash=abc;Subject=\"\";URI=spiffe://cluster.local/ns/matrikkel/sa/matrikkel-api"
+
+/** The filtering service, giving every caller the scopes of none and the resources in [resources]. */
+internal fun filteringAllowing(resources: String) = ExternalFiltering(
+    ExternalFilteringClient(
+        URI("https://filtering.test/altinn"),
+        OutgoingHttpClient { response(200, "application/json", """{"result":{"scopes":{"exact":[],"prefix":[]},"resources":$resources}}""") },
+    ),
+)
+
+internal val missingClientCertificate = ErrorResponse.of(
+    ProblemType.VALIDATION_ERROR,
+    HttpStatusCode.BadRequest,
+    errors = listOf(FieldError(CLIENT_CERTIFICATE_HEADER, ValidationCode.MISSING, "$CLIENT_CERTIFICATE_HEADER is required")),
 )

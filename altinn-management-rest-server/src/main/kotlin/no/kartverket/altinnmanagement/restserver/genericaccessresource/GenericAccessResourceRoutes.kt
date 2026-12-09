@@ -56,6 +56,13 @@ internal fun Route.genericAccessResources(client: ResourceRegistryClient, extern
         call.respond(GenericAccessResource.from(resource))
     }.describe(genericAccessResourceWithdrawOperation)
 
+    put("/api/genericaccessresources/{id}/restore") {
+        val id = resourceId("id", call.pathParameters["id"]!!)
+        val delegable = call.restoreDelegable()
+        val resource = client.restoreGenericAccessResource(id, delegable) ?: throw ResourceNotFoundException("GenericAccessResource")
+        call.respond(GenericAccessResource.from(resource))
+    }.describe(genericAccessResourceRestoreOperation)
+
     put("/api/genericaccessresources/{id}/accesslistmode") {
         val id = resourceId("id", call.pathParameters["id"]!!)
         val mode = call.accessListMode()

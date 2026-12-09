@@ -13,6 +13,7 @@ import no.kartverket.altinnmanagement.client.exception.AltinnManagementException
 import no.kartverket.altinnmanagement.client.exception.AltinnRejectedException
 import no.kartverket.altinnmanagement.client.exception.InvalidPageTokenException
 import no.kartverket.altinnmanagement.client.exception.ResourceAlreadyExistsException
+import no.kartverket.altinnmanagement.client.exception.ResourceNotWithdrawnException
 import no.kartverket.altinnmanagement.client.exception.UnknownOrganisationException
 import no.kartverket.altinnmanagement.client.exception.UnsupportedPolicyException
 import no.kartverket.altinnmanagement.restserver.InvalidRequestException
@@ -28,6 +29,8 @@ internal val invalidPageToken = FieldError(
     ValidationCode.INVALID_FORMAT,
     "pageToken is not valid, or the list has changed since it was given. Start again without it",
 )
+
+internal class ConnectionNotFoundException(detail: String) : RuntimeException(detail)
 
 internal fun StatusPagesConfig.errorResponses() {
     exception<BadRequestException> { call, cause ->
@@ -47,11 +50,17 @@ internal fun StatusPagesConfig.errorResponses() {
     exception<PolicyNotFoundException> { call, cause ->
         call.respondProblem(ProblemType.NOT_FOUND, HttpStatusCode.NotFound, cause.message)
     }
+    exception<ConnectionNotFoundException> { call, cause ->
+        call.respondProblem(ProblemType.NOT_FOUND, HttpStatusCode.NotFound, cause.message)
+    }
     exception<ResourceAlreadyExistsException> { call, _ ->
         call.respondProblem(ProblemType.CONFLICT, HttpStatusCode.Conflict, "Altinn already has a resource with this id")
     }
     exception<AccessListAlreadyExistsException> { call, _ ->
         call.respondProblem(ProblemType.CONFLICT, HttpStatusCode.Conflict, "Altinn already has an access list with this id")
+    }
+    exception<ResourceNotWithdrawnException> { call, _ ->
+        call.respondProblem(ProblemType.CONFLICT, HttpStatusCode.Conflict, "The resource is not withdrawn")
     }
     exception<AltinnRejectedException> { call, cause ->
         call.application.log.warn("Altinn rejected the change: statusCode=${cause.statusCode}")

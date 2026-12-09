@@ -2,6 +2,7 @@ package no.kartverket.altinnmanagement.restserver.filtering
 
 import kotlinx.serialization.Serializable
 import no.kartverket.altinnmanagement.client.AccessList
+import no.kartverket.altinnmanagement.client.AccessListConnection
 import no.kartverket.altinnmanagement.client.GenericAccessResource
 import no.kartverket.altinnmanagement.client.MaskinportenSchema
 
@@ -16,8 +17,10 @@ data class AccessFilter(
 
     fun allows(resource: GenericAccessResource): Boolean = resources.allows(resource.resourceId.value)
 
-    // Only a prefix, since an exact id names one resource, not a list
-    fun allows(list: AccessList): Boolean = resources.prefix.any { list.accessListId.startsWith(it) }
+    fun allows(list: AccessList): Boolean = resources.allows(list.accessListId)
+
+    // Only the resource's id, since a connection does not say which scopes the resource gives
+    fun allows(connection: AccessListConnection): Boolean = resources.allows(connection.resourceId)
 
     companion object {
         val NOTHING = AccessFilter(Filter(emptyList(), emptyList()), Filter(emptyList(), emptyList()))

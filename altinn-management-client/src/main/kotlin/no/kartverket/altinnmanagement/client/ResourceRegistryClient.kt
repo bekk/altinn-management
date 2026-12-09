@@ -13,6 +13,7 @@ import no.kartverket.altinnmanagement.client.exception.AltinnException
 import no.kartverket.altinnmanagement.client.exception.AltinnRejectedException
 import no.kartverket.altinnmanagement.client.exception.InvalidPageTokenException
 import no.kartverket.altinnmanagement.client.exception.ResourceAlreadyExistsException
+import no.kartverket.altinnmanagement.client.exception.ResourceNotWithdrawnException
 import no.kartverket.altinnmanagement.client.exception.UnknownOrganisationException
 import no.kartverket.altinnmanagement.client.exception.UnsupportedPolicyException
 import no.kartverket.altinnmanagement.client.http.Http
@@ -66,6 +67,14 @@ public class ResourceRegistryClient(
         change(id, AltinnResource::isMaskinportenSchema) { json, _ -> json.withdrawn() }?.toMaskinportenSchema(id)
 
     /**
+     * Undoes a withdrawal. Altinn keeps no record of the status the resource had before, so it gets `Completed`. Throws
+     * [ResourceNotWithdrawnException], and changes nothing, when the resource is not withdrawn.
+     */
+    public suspend fun restoreMaskinportenSchema(id: ResourceId): MaskinportenSchema? =
+        change(id, AltinnResource::isMaskinportenSchema) { json, resource -> restored(id, json, resource, delegable = true) }
+            ?.toMaskinportenSchema(id)
+
+    /**
      * Keeps the rest of the resource as it is. Null when Kartverket has no MaskinportenSchema [id]. Throws
      * [AltinnRejectedException] when Altinn would not take the change, and [IllegalStateException] when this client has
      * no [AccessTokenProvider].
@@ -90,6 +99,21 @@ public class ResourceRegistryClient(
     /** Altinn does not let a resource be deleted in production, so it is made neither delegable nor visible instead. */
     public suspend fun withdrawGenericAccessResource(id: ResourceId): GenericAccessResource? =
         change(id, AltinnResource::isGenericAccessResource) { json, _ -> json.withdrawn() }?.toGenericAccessResource(id)
+
+    /**
+     * Undoes a withdrawal. Altinn keeps no record of the status the resource had before, so it gets `Completed`, or
+     * whether it was delegable, so the caller says. Throws [ResourceNotWithdrawnException], and changes nothing, when
+     * the resource is not withdrawn.
+     */
+    public suspend fun restoreGenericAccessResource(id: ResourceId, delegable: Boolean): GenericAccessResource? =
+        change(id, AltinnResource::isGenericAccessResource) { json, resource -> restored(id, json, resource, delegable) }
+            ?.toGenericAccessResource(id)
+
+    // Restoring a resource that is under development or deprecated would make it Completed, visible and delegable
+    private fun restored(id: ResourceId, json: JsonObject, resource: AltinnResource, delegable: Boolean): JsonObject {
+        if (resource.status != ResourceStatus.WITHDRAWN.value) throw ResourceNotWithdrawnException(id, resource.status)
+        return json.restored(delegable)
+    }
 
     /**
      * Keeps the rest of the resource as it is. Null when Kartverket has no GenericAccessResource [id]. Throws
@@ -382,6 +406,73 @@ public class ResourceRegistryClient(
 
     private fun membersUrl(id: String) = URI("${accessListUrl(id)}/members")
 
+    /**
+     * The resources Kartverket's access list [id] is connected to, from every page Altinn gives, or null when Kartverket
+     * has no list with this id. Throws [IllegalStateException] when this client has no [AccessTokenProvider].
+     */
+    public suspend fun listAccessListConnections(id: String): List<AccessListConnection>? {
+        val tokens = tokens()
+        val connections = mutableListOf<AccessListConnection>()
+        var pageToken: String? = null
+        do {
+            val query = pageToken?.let { "?token=${URLEncoder.encode(it, Charsets.UTF_8)}" }.orEmpty()
+            val response = readWithToken(tokens, URI("${connectionsUrl(id)}$query"))
+            if (response.statusCode == 404 && pageToken == null) return null
+            if (response.statusCode != 200) throw failed(response)
+            val page = parse(response, AltinnResourceConnectionPage.serializer())
+            connections += page.data.map { it.toConnection() }
+            pageToken = page.links.next?.let { nextPageToken(it, response) }
+        } while (pageToken != null)
+        return connections
+    }
+
+    /**
+     * Connects Kartverket's access list [id] to Kartverket's resource [resource] for the [actions], or for every action
+     * when there are none. A connection that is there already gets these actions in place of its own. Returns the
+     * connection as Altinn has it, or null when Kartverket has no list or no resource with these ids. Throws
+     * [AltinnRejectedException] when Altinn would not take it, and [IllegalStateException] when this client has no
+     * [AccessTokenProvider].
+     */
+    public suspend fun connectAccessList(id: String, resource: ResourceId, actions: List<String>): AccessListConnection? {
+        val tokens = tokens()
+        val request = OutgoingRequest(
+            method = HttpMethod.PUT,
+            url = connectionUrl(id, resource),
+            headers = mapOf("Content-Type" to "application/json", "Accept" to "application/json"),
+            body = Http.json.encodeToString(AltinnConnectionContent.serializer(), AltinnConnectionContent(actions)).encodeToByteArray(),
+        )
+        // Altinn checks the resource before the list: 400 when it has no such resource, 403 when another owner has it
+        val response = try {
+            sendWrite(tokens, request) { it == 200 || it == 404 }
+        } catch (e: AltinnRejectedException) {
+            if (errorCode(e.responseBody) == RESOURCE_NOT_FOUND) return null
+            throw e
+        } catch (e: AltinnException) {
+            if (errorCode(e.responseBody) == RESOURCE_OF_ANOTHER_OWNER) return null
+            throw e
+        }
+        if (response.statusCode == 404) return null
+        return parse(response, AltinnResourceConnection.serializer()).toConnection()
+    }
+
+    /**
+     * Removes the connection between Kartverket's access list [id] and the resource [resource], and returns it as it
+     * was, or null when there is no such connection or Kartverket has no list with this id. Throws
+     * [IllegalStateException] when this client has no [AccessTokenProvider].
+     */
+    public suspend fun disconnectAccessList(id: String, resource: ResourceId): AccessListConnection? {
+        val tokens = tokens()
+        val request = OutgoingRequest(HttpMethod.DELETE, connectionUrl(id, resource), mapOf("Accept" to "application/json"))
+        // 204 when the list has no connection to the resource, 404 when there is no list
+        val response = sendWrite(tokens, request) { it == 200 || it == 204 || it == 404 }
+        if (response.statusCode != 200) return null
+        return parse(response, AltinnResourceConnection.serializer()).toConnection()
+    }
+
+    private fun connectionsUrl(id: String) = URI("${accessListUrl(id)}/resource-connections")
+
+    private fun connectionUrl(id: String, resource: ResourceId) = URI("${connectionsUrl(id)}/${resource.value}")
+
     // Altinn's PUT both creates and changes, so the condition "*" on whether the list exists says which one it may do.
     // When the condition fails, Altinn answers 412 and changes nothing
     private suspend fun putAccessList(id: String, name: String, description: String?, condition: String): OutgoingResponse {
@@ -473,6 +564,10 @@ public class ResourceRegistryClient(
         private const val TARGET = "Altinn Resource Registry"
 
         private const val PARTY_NOT_FOUND = "RR-00001"
+
+        private const val RESOURCE_NOT_FOUND = "RR-00002"
+
+        private const val RESOURCE_OF_ANOTHER_OWNER = "RR-00004"
 
         private fun errorCode(body: String?): String? {
             val json = body?.let { runCatching { Http.json.parseToJsonElement(it) }.getOrNull() } as? JsonObject

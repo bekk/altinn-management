@@ -440,6 +440,66 @@ internal val genericAccessResourceWithdrawOperation: Operation.Builder.() -> Uni
     }
 }
 
+internal val genericAccessResourceRestoreOperation: Operation.Builder.() -> Unit = {
+    summary = "Restore a withdrawn GenericAccessResource"
+    description = "Undoes a withdrawal: makes the GenericAccessResource `visible` again, `delegable` as given, and sets " +
+        "its `status` to `Completed`, since Altinn keeps no record of the status it had before. The rest is kept as it " +
+        "is. A GenericAccessResource that is not withdrawn gives `409`, and is not changed. It only works on " +
+        "Kartverket's GenericAccessResources."
+
+    parameters {
+        idPath("kv-grunnbok-innsyn")
+        requestId()
+    }
+
+    requestBody {
+        required = true
+        ContentType.Application.Json {
+            schema = jsonSchema<RestoreGenericAccessResourceRequest>().withRequiredNotNull()
+            example("Restore", RestoreGenericAccessResourceRequest(delegable = true))
+        }
+    }
+
+    responses {
+        HttpStatusCode.OK {
+            description = "The GenericAccessResource as this API sent it to Altinn, since Altinn answers a change without a body."
+            headers { requestId() }
+            ContentType.Application.Json {
+                schema = jsonSchema<GenericAccessResource>()
+                example(
+                    "GenericAccessResource",
+                    exampleGenericAccessResource.copy(status = "Completed", delegable = true, visible = true),
+                )
+            }
+        }
+
+        badRequest(
+            "The id or the body is not valid, or Altinn rejected the resource, which it checks as a whole. Nothing " +
+                "was changed.",
+            invalidIdExample,
+            "MissingDelegable" to validationError(FieldError("delegable", ValidationCode.MISSING, "delegable is required")),
+            rejectedByAltinnExample("Altinn rejected the change: RightDescription: Missing RightDescription in english en"),
+        )
+
+        notFound(
+            "Kartverket has no GenericAccessResource with this id in Altinn.",
+            "There is no GenericAccessResource with this id",
+        )
+
+        conflict(
+            "The GenericAccessResource is not withdrawn, so there is nothing to restore. Nothing was changed.",
+            "The resource is not withdrawn",
+        )
+
+        badGateway(
+            "This API could not get an answer from Altinn, or a token from Maskinporten. Your request " +
+                "did not cause it, and the resource may or may not have been restored.",
+        )
+
+        internalError()
+    }
+}
+
 internal val genericAccessResourcesListOperation: Operation.Builder.() -> Unit = {
     summary = "List Kartverket's GenericAccessResources"
     description = "Gets Kartverket's resources of type `GenericAccessResource` from Altinn. They have no Maskinporten " +
