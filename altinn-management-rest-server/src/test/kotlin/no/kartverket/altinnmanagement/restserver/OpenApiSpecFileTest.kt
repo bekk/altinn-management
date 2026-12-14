@@ -21,7 +21,7 @@ class OpenApiSpecFileTest {
     }
 
     @Test
-    fun `promises an ETag only on GET and PUT of the objects that take If-Match`() = testServer {
+    fun `promises an ETag only on GET and PUT of the four objects that take If-Match`() = testServer {
         val paths = Json.parseToJsonElement(client.get("/openapi").bodyAsText()).jsonObject.getValue("paths").jsonObject
         val withETag = paths.flatMap { (path, operations) ->
             operations.jsonObject.mapNotNull { (method, operation) ->
@@ -34,6 +34,7 @@ class OpenApiSpecFileTest {
         val objects = listOf(
             "/api/maskinportenschemas/{id}",
             "/api/genericaccessresources/{id}",
+            "/api/genericaccessresources/{id}/policy",
             "/api/accesslists/{id}",
         )
         assertEquals(objects.flatMap { listOf("GET $it", "PUT $it") }.toSet(), withETag)

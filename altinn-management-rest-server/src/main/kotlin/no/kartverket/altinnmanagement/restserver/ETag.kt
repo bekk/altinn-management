@@ -8,6 +8,7 @@ import kotlinx.serialization.json.Json
 import no.kartverket.altinnmanagement.restserver.problem.PreconditionFailedException
 import no.kartverket.altinnmanagement.restserver.problem.PreconditionRequiredException
 import no.kartverket.altinnmanagement.restserver.problem.REQUIRE_IF_MATCH
+import no.kartverket.altinnmanagement.restserver.problem.REQUIRE_IF_MATCH_OR_NONE
 import java.security.MessageDigest
 import java.util.Base64
 
@@ -26,7 +27,20 @@ internal inline fun <reified T> checkIfMatch(ifMatch: String, current: T) {
 internal fun ifMatch(header: String?): String =
     header?.trim()?.takeIf { it.isNotEmpty() && it != "*" } ?: throw PreconditionRequiredException(REQUIRE_IF_MATCH)
 
+/** The ETag in `If-Match`, or null for `If-None-Match: *`, which a resource without a policy needs, since it has no ETag. */
+internal fun policyIfMatch(ifMatch: String?, ifNoneMatch: String?): String? {
+    val etag = ifMatch?.trim().orEmpty()
+    return when {
+        etag.isNotEmpty() && etag != "*" -> etag
+        etag.isEmpty() && ifNoneMatch?.trim() == "*" -> null
+        else -> throw PreconditionRequiredException(REQUIRE_IF_MATCH_OR_NONE)
+    }
+}
+
 internal fun ApplicationCall.requireIfMatch(): String = ifMatch(request.headers[HttpHeaders.IfMatch])
+
+internal fun ApplicationCall.requirePolicyIfMatch(): String? =
+    policyIfMatch(request.headers[HttpHeaders.IfMatch], request.headers[HttpHeaders.IfNoneMatch])
 
 internal suspend inline fun <reified T : Any> ApplicationCall.respondWithETag(value: T) {
     response.header(HttpHeaders.ETag, etagOf(value))

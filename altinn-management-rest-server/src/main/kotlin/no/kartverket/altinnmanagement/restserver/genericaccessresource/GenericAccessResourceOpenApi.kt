@@ -23,6 +23,7 @@ import no.kartverket.altinnmanagement.restserver.exampleAccessListModeRequest
 import no.kartverket.altinnmanagement.restserver.filteringErrorExample
 import no.kartverket.altinnmanagement.restserver.idPath
 import no.kartverket.altinnmanagement.restserver.ifMatch
+import no.kartverket.altinnmanagement.restserver.ifMatchOrIfNoneMatch
 import no.kartverket.altinnmanagement.restserver.internalError
 import no.kartverket.altinnmanagement.restserver.invalidIdExample
 import no.kartverket.altinnmanagement.restserver.malformedBodyExample
@@ -30,7 +31,11 @@ import no.kartverket.altinnmanagement.restserver.missingClientCertificateExample
 import no.kartverket.altinnmanagement.restserver.notFound
 import no.kartverket.altinnmanagement.restserver.preconditionFailed
 import no.kartverket.altinnmanagement.restserver.preconditionRequired
+import no.kartverket.altinnmanagement.restserver.problem.ErrorResponse
 import no.kartverket.altinnmanagement.restserver.problem.FieldError
+import no.kartverket.altinnmanagement.restserver.problem.POLICY_EXISTS
+import no.kartverket.altinnmanagement.restserver.problem.ProblemType
+import no.kartverket.altinnmanagement.restserver.problem.REQUIRE_IF_MATCH_OR_NONE
 import no.kartverket.altinnmanagement.restserver.problem.ValidationCode
 import no.kartverket.altinnmanagement.restserver.rejectedByAltinnExample
 import no.kartverket.altinnmanagement.restserver.requestId
@@ -191,10 +196,14 @@ internal val genericAccessResourcePolicyPutOperation: Operation.Builder.() -> Un
         "and changes a policy. To change one, get it with `GET /api/genericaccessresources/{id}/policy`, change it and " +
         "put all of it back, since rules left out are removed. A resource " +
         "cannot be delegated or used until it has a policy, so call this after `POST /api/genericaccessresources`. " +
-        "It only works on Kartverket's GenericAccessResources."
+        "It only works on Kartverket's GenericAccessResources. To set the first policy, send `If-None-Match: *`. To " +
+        "replace one, send the `ETag` from `GET /api/genericaccessresources/{id}/policy` in `If-Match`, so that a " +
+        "change someone else made since is not overwritten. A policy that GET cannot show has no `ETag`, so it " +
+        "cannot be replaced here."
 
     parameters {
         idPath("kv-grunnbok-innsyn")
+        ifMatchOrIfNoneMatch()
         requestId()
     }
 
@@ -209,7 +218,10 @@ internal val genericAccessResourcePolicyPutOperation: Operation.Builder.() -> Un
     responses {
         HttpStatusCode.NoContent {
             description = "Altinn has the policy."
-            headers { requestId() }
+            headers {
+                requestId()
+                etag()
+            }
         }
 
         badRequest(
@@ -235,9 +247,22 @@ internal val genericAccessResourcePolicyPutOperation: Operation.Builder.() -> Un
             "There is no GenericAccessResource with this id",
         )
 
+        preconditionFailed(
+            "With `If-Match`: the policy has changed since you got its `ETag`, or the resource has no policy. With " +
+                "`If-None-Match: *`: the resource already has a policy. Nothing was changed.",
+            "PolicyExists" to ErrorResponse.of(ProblemType.PRECONDITION_FAILED, HttpStatusCode.PreconditionFailed, POLICY_EXISTS),
+        )
+
+        preconditionRequired(
+            "Neither `If-Match` nor `If-None-Match: *` was sent, or `If-Match` is `*`. Nothing was changed.",
+            REQUIRE_IF_MATCH_OR_NONE,
+        )
+
         badGateway(
-            "This API could not get an answer from Altinn, or a token from Maskinporten. Your request " +
-                "did not cause it. Altinn may or may not have the policy.",
+            "This API could not get an answer from Altinn, or a token from Maskinporten, or the policy in Altinn " +
+                "has parts this API cannot show, so it cannot be checked against `If-Match`. Your request did not " +
+                "cause it. Altinn may or may not have the policy.",
+            unsupportedPolicyExample,
         )
 
         internalError()
@@ -257,7 +282,10 @@ internal val genericAccessResourcePolicyGetOperation: Operation.Builder.() -> Un
     responses {
         HttpStatusCode.OK {
             description = "The policy."
-            headers { requestId() }
+            headers {
+                requestId()
+                etag()
+            }
             ContentType.Application.Json {
                 schema = jsonSchema<GenericAccessResourcePolicy>().withRequiredNotNull()
                 example("Policy", exampleGenericAccessResourcePolicy)

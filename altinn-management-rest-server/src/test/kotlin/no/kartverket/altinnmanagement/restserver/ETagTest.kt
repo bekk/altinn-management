@@ -7,6 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ETagTest {
@@ -41,5 +42,13 @@ class ETagTest {
         checkIfMatch(etagOf(current), current)
         assertFailsWith<PreconditionFailedException> { checkIfMatch(etagOf(Thing("y")), current) }
         assertFailsWith<PreconditionFailedException> { checkIfMatch("W/${etagOf(current)}", current) }
+    }
+
+    @Test
+    fun `takes If-None-Match star for a policy only when If-Match is absent`() {
+        assertNull(policyIfMatch(null, "*"))
+        assertEquals("\"a\"", policyIfMatch("\"a\"", "*"))
+        assertFailsWith<PreconditionRequiredException> { policyIfMatch(null, "\"a\"") }
+        assertFailsWith<PreconditionRequiredException> { policyIfMatch("*", null) }
     }
 }

@@ -34,7 +34,12 @@ internal class ConnectionNotFoundException(detail: String) : RuntimeException(de
 
 internal const val REQUIRE_IF_MATCH = "Send If-Match with the ETag from GET on this path"
 
+internal const val REQUIRE_IF_MATCH_OR_NONE =
+    "Send If-Match with the ETag from GET on this path, or If-None-Match: * when the resource has no policy yet"
+
 internal const val STALE_ETAG = "It has changed since you got it. Get it again, make your change and send the new ETag"
+
+internal const val POLICY_EXISTS = "The resource already has a policy. Get it and send its ETag in If-Match"
 
 internal class PreconditionRequiredException(detail: String) : RuntimeException(detail)
 
