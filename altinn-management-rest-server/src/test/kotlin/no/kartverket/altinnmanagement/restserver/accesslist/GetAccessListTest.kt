@@ -2,6 +2,7 @@ package no.kartverket.altinnmanagement.restserver.accesslist
 
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import kotlinx.serialization.json.Json
 import no.kartverket.altinnmanagement.client.http.OutgoingHttpClient
@@ -9,6 +10,7 @@ import no.kartverket.altinnmanagement.client.http.OutgoingRequest
 import no.kartverket.altinnmanagement.client.support.response
 import no.kartverket.altinnmanagement.restserver.TEST_TOKEN
 import no.kartverket.altinnmanagement.restserver.assertProblem
+import no.kartverket.altinnmanagement.restserver.etagOf
 import no.kartverket.altinnmanagement.restserver.problem.ErrorResponse
 import no.kartverket.altinnmanagement.restserver.problem.ProblemType
 import no.kartverket.altinnmanagement.restserver.testServer
@@ -56,5 +58,12 @@ class GetAccessListTest {
         client.get("/api/accesslists/acme-finnes-ikke").assertProblem(
             ErrorResponse.of(ProblemType.NOT_FOUND, HttpStatusCode.NotFound, "There is no access list with this id"),
         )
+    }
+
+    @Test
+    fun `answers with an ETag that is a hash of the body`() = testServer(altinn()) {
+        val response = client.get("/api/accesslists/acme-matrikkel-kunder")
+
+        assertEquals(etagOf(response.accessList()), response.headers[HttpHeaders.ETag])
     }
 }
