@@ -12,13 +12,16 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.utils.io.ExperimentalKtorApi
 import no.kartverket.altinnmanagement.client.ResourceRegistryClient
+import no.kartverket.altinnmanagement.restserver.checkIfMatch
 import no.kartverket.altinnmanagement.restserver.clientCertificate
 import no.kartverket.altinnmanagement.restserver.filtering.CLIENT_CERTIFICATE_HEADER
 import no.kartverket.altinnmanagement.restserver.filtering.ExternalFiltering
 import no.kartverket.altinnmanagement.restserver.filtering.allowedBy
 import no.kartverket.altinnmanagement.restserver.problem.ConnectionNotFoundException
 import no.kartverket.altinnmanagement.restserver.problem.ResourceNotFoundException
+import no.kartverket.altinnmanagement.restserver.requireIfMatch
 import no.kartverket.altinnmanagement.restserver.resourceId
+import no.kartverket.altinnmanagement.restserver.respondWithETag
 
 @OptIn(ExperimentalKtorApi::class)
 internal fun Route.accessLists(client: ResourceRegistryClient, externalFiltering: ExternalFiltering) {
@@ -39,14 +42,17 @@ internal fun Route.accessLists(client: ResourceRegistryClient, externalFiltering
 
     get("/api/accesslists/{id}") {
         val list = client.getAccessList(call.pathParameters["id"]!!) ?: throw ResourceNotFoundException("access list")
-        call.respond(AccessList.from(list))
+        call.respondWithETag(AccessList.from(list))
     }.describe(accessListGetOperation)
 
     put("/api/accesslists/{id}") {
         val id = accessListId("id", call.pathParameters["id"]!!)
         val list = accessListContent(id, call.accessListRequest())
+        val ifMatch = call.requireIfMatch()
+        val current = client.getAccessList(id) ?: throw ResourceNotFoundException("access list")
+        checkIfMatch(ifMatch, AccessList.from(current))
         val changed = client.updateAccessList(list.id, list.name, list.description) ?: throw ResourceNotFoundException("access list")
-        call.respond(AccessList.from(changed))
+        call.respondWithETag(AccessList.from(changed))
     }.describe(accessListPutOperation)
 
     delete("/api/accesslists/{id}") {

@@ -17,15 +17,19 @@ import no.kartverket.altinnmanagement.restserver.badGateway
 import no.kartverket.altinnmanagement.restserver.badRequest
 import no.kartverket.altinnmanagement.restserver.clientCertificate
 import no.kartverket.altinnmanagement.restserver.conflict
+import no.kartverket.altinnmanagement.restserver.etag
 import no.kartverket.altinnmanagement.restserver.example
 import no.kartverket.altinnmanagement.restserver.exampleAccessListModeRequest
 import no.kartverket.altinnmanagement.restserver.filteringErrorExample
 import no.kartverket.altinnmanagement.restserver.idPath
+import no.kartverket.altinnmanagement.restserver.ifMatch
 import no.kartverket.altinnmanagement.restserver.internalError
 import no.kartverket.altinnmanagement.restserver.invalidIdExample
 import no.kartverket.altinnmanagement.restserver.malformedBodyExample
 import no.kartverket.altinnmanagement.restserver.missingClientCertificateExample
 import no.kartverket.altinnmanagement.restserver.notFound
+import no.kartverket.altinnmanagement.restserver.preconditionFailed
+import no.kartverket.altinnmanagement.restserver.preconditionRequired
 import no.kartverket.altinnmanagement.restserver.problem.FieldError
 import no.kartverket.altinnmanagement.restserver.problem.ValidationCode
 import no.kartverket.altinnmanagement.restserver.rejectedByAltinnExample
@@ -141,7 +145,10 @@ internal val genericAccessResourceGetOperation: Operation.Builder.() -> Unit = {
     responses {
         HttpStatusCode.OK {
             description = "The GenericAccessResource."
-            headers { requestId() }
+            headers {
+                requestId()
+                etag()
+            }
             ContentType.Application.Json {
                 schema = jsonSchema<GenericAccessResource>()
                 example("GenericAccessResource", exampleGenericAccessResource)
@@ -289,10 +296,13 @@ internal val genericAccessResourcePutOperation: Operation.Builder.() -> Unit = {
     description = "Replaces the GenericAccessResource with this id in Altinn with the one in the body. Send it whole: " +
         "a field that is left out is removed. What Altinn has that this API does not show, such as the owner and the " +
         "access lists, is kept as it is, and so are `status`, `delegable` and `visible`. Only Kartverket's resources of " +
-        "type `GenericAccessResource` can be changed: any other resource gives `404`, as if it did not exist."
+        "type `GenericAccessResource` can be changed: any other resource gives `404`, as if it did not exist. Send " +
+        "the `ETag` from `GET /api/genericaccessresources/{id}` in `If-Match`, so that a change someone else made " +
+        "since is not overwritten."
 
     parameters {
         idPath("kv-grunnbok-innsyn")
+        ifMatch()
         requestId()
     }
 
@@ -307,7 +317,10 @@ internal val genericAccessResourcePutOperation: Operation.Builder.() -> Unit = {
     responses {
         HttpStatusCode.OK {
             description = "The GenericAccessResource as this API sent it to Altinn, since Altinn answers a change without a body."
-            headers { requestId() }
+            headers {
+                requestId()
+                etag()
+            }
             ContentType.Application.Json {
                 schema = jsonSchema<GenericAccessResource>()
                 example("GenericAccessResource", exampleGenericAccessResource)
@@ -335,6 +348,13 @@ internal val genericAccessResourcePutOperation: Operation.Builder.() -> Unit = {
             "Kartverket has no GenericAccessResource with this id in Altinn.",
             "There is no GenericAccessResource with this id",
         )
+
+        preconditionFailed(
+            "The GenericAccessResource has changed since you got the `ETag` in `If-Match`. Nothing was changed. Get " +
+                "it again, make your change and send the new `ETag`.",
+        )
+
+        preconditionRequired("`If-Match` is missing or `*`. Nothing was changed.")
 
         badGateway(
             "This API could not get an answer from Altinn, or a token from Maskinporten. Your request " +
