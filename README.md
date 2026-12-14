@@ -159,10 +159,11 @@ The server logs it on every line of the call as `request_id`, and sends it back 
 header, so a caller can tell us which call to look for.
 
 A PUT that replaces what you have read must say which version it replaces, so that two callers do not overwrite each
-other's changes. This holds for `PUT /api/maskinportenschemas/{id}`, `PUT /api/genericaccessresources/{id}` and
-`PUT /api/accesslists/{id}`. GET on the same path answers with an `ETag` header: send it back in `If-Match`. Without
-`If-Match` the server answers `428`, and when the object has changed since, `412`. In both cases nothing is changed. A
-PUT that succeeds answers with the new `ETag`.
+other's changes. This holds for `PUT /api/maskinportenschemas/{id}`, `PUT /api/genericaccessresources/{id}`,
+`PUT /api/genericaccessresources/{id}/policy` and `PUT /api/accesslists/{id}`. GET on the same path answers with an
+`ETag` header: send it back in `If-Match`. Without `If-Match` the server answers `428`, and when the object has changed
+since, `412`. In both cases nothing is changed. A PUT that succeeds answers with the new `ETag`. A GenericAccessResource
+that has no policy yet has no `ETag` for it, so its first policy is sent with `If-None-Match: *` instead.
 
 The server's errors follow Problem Details ([RFC 9457](https://www.rfc-editor.org/info/rfc9457/)). They are sent as
 `application/problem+json`. Their `type` is a name that says what went wrong, like `tag:kartverket.no,2026:not-found`,

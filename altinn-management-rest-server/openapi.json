@@ -3788,7 +3788,7 @@
         "/api/genericaccessresources/{id}/policy": {
             "put": {
                 "summary": "Set or replace the policy of a GenericAccessResource",
-                "description": "Uploads the policy in the body to Altinn, in place of any policy the resource has, so it both sets and changes a policy. To change one, get it with `GET /api/genericaccessresources/{id}/policy`, change it and put all of it back, since rules left out are removed. A resource cannot be delegated or used until it has a policy, so call this after `POST /api/genericaccessresources`. It only works on the owner's GenericAccessResources.",
+                "description": "Uploads the policy in the body to Altinn, in place of any policy the resource has, so it both sets and changes a policy. To change one, get it with `GET /api/genericaccessresources/{id}/policy`, change it and put all of it back, since rules left out are removed. A resource cannot be delegated or used until it has a policy, so call this after `POST /api/genericaccessresources`. It only works on the owner's GenericAccessResources. To set the first policy, send `If-None-Match: *`. To replace one, send the `ETag` from `GET /api/genericaccessresources/{id}/policy` in `If-Match`, so that a change someone else made since is not overwritten. A policy that GET cannot show has no `ETag`, so it cannot be replaced here.",
                 "parameters": [
                     {
                         "name": "id",
@@ -3799,6 +3799,24 @@
                             "type": "string",
                             "pattern": "^[a-z0-9_-]{4,}$"
                         }
+                    },
+                    {
+                        "name": "If-Match",
+                        "in": "header",
+                        "description": "When the resource has a policy: the `ETag` from GET on this path. The policy is replaced only if it has not changed since. `*` and weak ETags are not accepted.",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "example": "\"bWFza2lucG9ydGVuc2NoZW1hLWV4YW1wbGUtZXRhZy0x\""
+                    },
+                    {
+                        "name": "If-None-Match",
+                        "in": "header",
+                        "description": "When the resource has no policy yet: `*`. The policy is set only if it still has none.",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "example": "*"
                     },
                     {
                         "name": "X-Request-ID",
@@ -3865,6 +3883,13 @@
                         "headers": {
                             "X-Request-ID": {
                                 "description": "The id of this call in this API's logs: the `X-Request-Id` you sent, or a new one.",
+                                "required": true,
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "ETag": {
+                                "description": "The version of the object. Send it in `If-Match` to change the object.",
                                 "required": true,
                                 "schema": {
                                     "type": "string"
@@ -3957,8 +3982,74 @@
                             }
                         }
                     },
+                    "412": {
+                        "description": "With `If-Match`: the policy has changed since you got its `ETag`, or the resource has no policy. With `If-None-Match: *`: the resource already has a policy. Nothing was changed.",
+                        "headers": {
+                            "X-Request-ID": {
+                                "description": "The id of this call in this API's logs: the `X-Request-Id` you sent, or a new one.",
+                                "required": true,
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "examples": {
+                                    "Stale": {
+                                        "value": {
+                                            "type": "tag:kartverket.no,2026:precondition-failed",
+                                            "title": "Precondition failed",
+                                            "status": 412,
+                                            "detail": "It has changed since you got it. Get it again, make your change and send the new ETag"
+                                        }
+                                    },
+                                    "PolicyExists": {
+                                        "value": {
+                                            "type": "tag:kartverket.no,2026:precondition-failed",
+                                            "title": "Precondition failed",
+                                            "status": 412,
+                                            "detail": "The resource already has a policy. Get it and send its ETag in If-Match"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "428": {
+                        "description": "Neither `If-Match` nor `If-None-Match: *` was sent, or `If-Match` is `*`. Nothing was changed.",
+                        "headers": {
+                            "X-Request-ID": {
+                                "description": "The id of this call in this API's logs: the `X-Request-Id` you sent, or a new one.",
+                                "required": true,
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "examples": {
+                                    "MissingIfMatch": {
+                                        "value": {
+                                            "type": "tag:kartverket.no,2026:precondition-required",
+                                            "title": "Precondition required",
+                                            "status": 428,
+                                            "detail": "Send If-Match with the ETag from GET on this path, or If-None-Match: * when the resource has no policy yet"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
                     "502": {
-                        "description": "This API could not get an answer from Altinn, or a token from Maskinporten. Your request did not cause it. Altinn may or may not have the policy.",
+                        "description": "This API could not get an answer from Altinn, or a token from Maskinporten, or the policy in Altinn has parts this API cannot show, so it cannot be checked against `If-Match`. Your request did not cause it. Altinn may or may not have the policy.",
                         "headers": {
                             "X-Request-ID": {
                                 "description": "The id of this call in this API's logs: the `X-Request-Id` you sent, or a new one.",
@@ -3980,6 +4071,13 @@
                                             "title": "A service this API depends on failed",
                                             "status": 502,
                                             "detail": "The call to Altinn failed"
+                                        }
+                                    },
+                                    "UnsupportedPolicy": {
+                                        "value": {
+                                            "type": "tag:kartverket.no,2026:unsupported-policy",
+                                            "title": "The policy in Altinn has parts this API cannot show",
+                                            "status": 502
                                         }
                                     }
                                 }
@@ -4046,6 +4144,13 @@
                         "headers": {
                             "X-Request-ID": {
                                 "description": "The id of this call in this API's logs: the `X-Request-Id` you sent, or a new one.",
+                                "required": true,
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "ETag": {
+                                "description": "The version of the object. Send it in `If-Match` to change the object.",
                                 "required": true,
                                 "schema": {
                                     "type": "string"

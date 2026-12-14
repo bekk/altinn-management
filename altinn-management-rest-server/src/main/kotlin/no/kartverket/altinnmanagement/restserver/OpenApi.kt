@@ -103,6 +103,20 @@ internal fun Parameters.Builder.ifMatch() {
     }
 }
 
+internal fun Parameters.Builder.ifMatchOrIfNoneMatch() {
+    header(HttpHeaders.IfMatch) {
+        description = "When the resource has a policy: the `ETag` from GET on this path. The policy is replaced only " +
+            "if it has not changed since. `*` and weak ETags are not accepted."
+        schema = JsonSchema(type = JsonType.STRING)
+        example = GenericElement(EXAMPLE_ETAG)
+    }
+    header(HttpHeaders.IfNoneMatch) {
+        description = "When the resource has no policy yet: `*`. The policy is set only if it still has none."
+        schema = JsonSchema(type = JsonType.STRING)
+        example = GenericElement("*")
+    }
+}
+
 internal fun Headers.Builder.etag() = header(HttpHeaders.ETag) {
     description = "The version of the object. Send it in `If-Match` to change the object."
     required = true

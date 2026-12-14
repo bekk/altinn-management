@@ -131,7 +131,8 @@ internal fun genericAccessResourcePolicy(body: GenericAccessResourcePolicy, orgC
                 subjects = it.subjects!!,
                 actions = it.actions!!,
                 subResources = it.subResources.orEmpty(),
-                description = it.description,
+                // Altinn gives an empty description back as none, so the ETag must not tell them apart
+                description = it.description?.ifEmpty { null },
                 effect = it.effect?.let(::effect) ?: PolicyEffect.PERMIT,
             )
         },

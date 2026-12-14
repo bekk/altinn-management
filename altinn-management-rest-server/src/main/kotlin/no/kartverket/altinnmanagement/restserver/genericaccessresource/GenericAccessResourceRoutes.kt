@@ -14,12 +14,16 @@ import no.kartverket.altinnmanagement.client.ResourceRegistryClient
 import no.kartverket.altinnmanagement.restserver.accessListMode
 import no.kartverket.altinnmanagement.restserver.checkIfMatch
 import no.kartverket.altinnmanagement.restserver.clientCertificate
+import no.kartverket.altinnmanagement.restserver.etagOf
 import no.kartverket.altinnmanagement.restserver.filtering.CLIENT_CERTIFICATE_HEADER
 import no.kartverket.altinnmanagement.restserver.filtering.ExternalFiltering
 import no.kartverket.altinnmanagement.restserver.filtering.allowedBy
+import no.kartverket.altinnmanagement.restserver.problem.POLICY_EXISTS
 import no.kartverket.altinnmanagement.restserver.problem.PolicyNotFoundException
+import no.kartverket.altinnmanagement.restserver.problem.PreconditionFailedException
 import no.kartverket.altinnmanagement.restserver.problem.ResourceNotFoundException
 import no.kartverket.altinnmanagement.restserver.requireIfMatch
+import no.kartverket.altinnmanagement.restserver.requirePolicyIfMatch
 import no.kartverket.altinnmanagement.restserver.resourceId
 import no.kartverket.altinnmanagement.restserver.respondWithETag
 
@@ -79,13 +83,22 @@ internal fun Route.genericAccessResources(client: ResourceRegistryClient, extern
     put("/api/genericaccessresources/{id}/policy") {
         val id = resourceId("id", call.pathParameters["id"]!!)
         val policy = genericAccessResourcePolicy(call.genericAccessResourcePolicyRequest(), client.owner.orgCode)
+        val ifMatch = call.requirePolicyIfMatch()
+        val current = client.getGenericAccessResourcePolicy(id)
+        when {
+            ifMatch == null -> if (current != null) throw PreconditionFailedException(POLICY_EXISTS)
+            current != null -> checkIfMatch(ifMatch, GenericAccessResourcePolicy.from(current))
+            client.getGenericAccessResource(id) == null -> throw ResourceNotFoundException("GenericAccessResource")
+            else -> throw PreconditionFailedException()
+        }
         if (!client.setGenericAccessResourcePolicy(id, policy)) throw ResourceNotFoundException("GenericAccessResource")
+        call.response.header(HttpHeaders.ETag, etagOf(GenericAccessResourcePolicy.from(policy)))
         call.respond(HttpStatusCode.NoContent)
     }.describe(genericAccessResourcePolicyPutOperation)
 
     get("/api/genericaccessresources/{id}/policy") {
         val id = resourceId("id", call.pathParameters["id"]!!)
         val policy = client.getGenericAccessResourcePolicy(id) ?: throw PolicyNotFoundException()
-        call.respond(GenericAccessResourcePolicy.from(policy))
+        call.respondWithETag(GenericAccessResourcePolicy.from(policy))
     }.describe(genericAccessResourcePolicyGetOperation)
 }

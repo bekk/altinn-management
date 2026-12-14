@@ -1,10 +1,12 @@
 package no.kartverket.altinnmanagement.restserver.genericaccessresource
 
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import kotlinx.serialization.json.Json
@@ -14,6 +16,7 @@ import no.kartverket.altinnmanagement.client.http.OutgoingRequest
 import no.kartverket.altinnmanagement.client.support.resourceJson
 import no.kartverket.altinnmanagement.client.support.response
 import no.kartverket.altinnmanagement.restserver.assertProblem
+import no.kartverket.altinnmanagement.restserver.etagOf
 import no.kartverket.altinnmanagement.restserver.problem.ErrorResponse
 import no.kartverket.altinnmanagement.restserver.problem.FieldError
 import no.kartverket.altinnmanagement.restserver.problem.ProblemType
@@ -21,6 +24,7 @@ import no.kartverket.altinnmanagement.restserver.problem.ValidationCode
 import no.kartverket.altinnmanagement.restserver.testServer
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 
 class GetGenericAccessResourcePolicyTest {
 
@@ -75,6 +79,7 @@ class GetGenericAccessResourcePolicyTest {
     fun `gives back the policy that was put`() = testServer(altinn()) {
         val put = client.put("/api/genericaccessresources/acme-matrikkel-brukernavn/policy") {
             contentType(ContentType.Application.Json)
+            header(HttpHeaders.IfNoneMatch, "*")
             setBody(geonorge)
         }
         assertEquals(HttpStatusCode.NoContent, put.status)
@@ -83,6 +88,8 @@ class GetGenericAccessResourcePolicyTest {
 
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals(Json.parseToJsonElement(geonorge), Json.parseToJsonElement(response.bodyAsText()))
+        assertNotNull(put.headers[HttpHeaders.ETag])
+        assertEquals(put.headers[HttpHeaders.ETag], response.headers[HttpHeaders.ETag])
     }
 
     @Test
@@ -135,37 +142,27 @@ class GetGenericAccessResourcePolicyTest {
         )
     }
 
-    private fun policyXml(
-        effect: String = "Permit",
-        levels: Boolean = true,
-        subject: Pair<String, String> = "urn:altinn:rolecode" to "dagl",
-    ): String {
-        val string = "http://www.w3.org/2001/XMLSchema#string"
-        fun match(function: String, value: String, attributeId: String, category: String) = """
-            <xacml:AnyOf><xacml:AllOf><xacml:Match MatchId="urn:oasis:names:tc:xacml:$function">
-            <xacml:AttributeValue DataType="$string">$value</xacml:AttributeValue>
-            <xacml:AttributeDesignator AttributeId="$attributeId" Category="$category" DataType="$string" MustBePresent="false" />
-            </xacml:Match></xacml:AllOf></xacml:AnyOf>
-        """.trimIndent()
-        val obligation = """
-            <xacml:ObligationExpressions><xacml:ObligationExpression ObligationId="urn:altinn:obligation:authenticationLevel1" FulfillOn="Permit">
-            <xacml:AttributeAssignmentExpression AttributeId="urn:altinn:obligation1-assignment1" Category="urn:altinn:minimum-authenticationlevel">
-            <xacml:AttributeValue DataType="http://www.w3.org/2001/XMLSchema#integer">3</xacml:AttributeValue>
-            </xacml:AttributeAssignmentExpression></xacml:ObligationExpression></xacml:ObligationExpressions>
-        """.trimIndent()
-        return """
-            <?xml version="1.0" encoding="utf-8"?>
-            <xacml:Policy xmlns:xacml="urn:oasis:names:tc:xacml:3.0:core:schema:wd-17" PolicyId="urn:altinn:policyid:1" Version="1.0" RuleCombiningAlgId="urn:oasis:names:tc:xacml:3.0:rule-combining-algorithm:deny-overrides">
-            <xacml:Target />
-            <xacml:Rule RuleId="urn:altinn:resource:acme-matrikkel-brukernavn:ruleid:1" Effect="$effect">
-            <xacml:Target>
-            ${match("3.0:function:string-equal-ignore-case", subject.second, subject.first, "urn:oasis:names:tc:xacml:1.0:subject-category:access-subject")}
-            ${match("1.0:function:string-equal", "acme-matrikkel-brukernavn", "urn:altinn:resource", "urn:oasis:names:tc:xacml:3.0:attribute-category:resource")}
-            ${match("3.0:function:string-equal-ignore-case", "read", "urn:oasis:names:tc:xacml:1.0:action:action-id", "urn:oasis:names:tc:xacml:3.0:attribute-category:action")}
-            </xacml:Target>
-            </xacml:Rule>
-            ${if (levels) obligation else ""}
-            </xacml:Policy>
-        """.trim()
+    @Test
+    fun `answers with an ETag that is a hash of the body`() = testServer(altinn(policy = policyXml())) {
+        val response = client.get("/api/genericaccessresources/acme-matrikkel-brukernavn/policy")
+
+        assertEquals(
+            etagOf(Json.decodeFromString(GenericAccessResourcePolicy.serializer(), response.bodyAsText())),
+            response.headers[HttpHeaders.ETag],
+        )
+    }
+
+    @Test
+    fun `gives the ETag the put answered with, also for a rule with an empty description`() = testServer(altinn()) {
+        val put = client.put("/api/genericaccessresources/acme-matrikkel-brukernavn/policy") {
+            contentType(ContentType.Application.Json)
+            header(HttpHeaders.IfNoneMatch, "*")
+            setBody("""{"rules":[{"description":"","subjects":[["urn:altinn:rolecode:dagl"]],"actions":["read"]}]}""")
+        }
+        assertEquals(HttpStatusCode.NoContent, put.status)
+
+        val response = client.get("/api/genericaccessresources/acme-matrikkel-brukernavn/policy")
+
+        assertEquals(put.headers[HttpHeaders.ETag], response.headers[HttpHeaders.ETag])
     }
 }
