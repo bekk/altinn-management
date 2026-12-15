@@ -67,8 +67,9 @@ public class ResourceRegistryClient(
         change(id, AltinnResource::isMaskinportenSchema) { json, _ -> json.withdrawn() }?.toMaskinportenSchema(id)
 
     /**
-     * Undoes a withdrawal. Altinn keeps no record of the status the resource had before, so it gets `Completed`. Throws
-     * [ResourceNotWithdrawnException], and changes nothing, when the resource is not withdrawn.
+     * Undoes a withdrawal. Altinn keeps no record of the status the resource had before, so it gets `Completed`. Gives
+     * the resource without changing it when it is already restored, so a retry succeeds. Throws
+     * [ResourceNotWithdrawnException], and changes nothing, when the resource is in any other state.
      */
     public suspend fun restoreMaskinportenSchema(id: ResourceId): MaskinportenSchema? =
         change(id, AltinnResource::isMaskinportenSchema) { json, resource -> restored(id, json, resource, delegable = true) }
@@ -102,17 +103,19 @@ public class ResourceRegistryClient(
 
     /**
      * Undoes a withdrawal. Altinn keeps no record of the status the resource had before, so it gets `Completed`, or
-     * whether it was delegable, so the caller says. Throws [ResourceNotWithdrawnException], and changes nothing, when
-     * the resource is not withdrawn.
+     * whether it was delegable, so the caller says. Gives the resource without changing it when it is already restored
+     * with this [delegable], so a retry succeeds. Throws [ResourceNotWithdrawnException], and changes nothing, when the
+     * resource is in any other state.
      */
     public suspend fun restoreGenericAccessResource(id: ResourceId, delegable: Boolean): GenericAccessResource? =
         change(id, AltinnResource::isGenericAccessResource) { json, resource -> restored(id, json, resource, delegable) }
             ?.toGenericAccessResource(id)
 
     // Restoring a resource that is under development or deprecated would make it Completed, visible and delegable
-    private fun restored(id: ResourceId, json: JsonObject, resource: AltinnResource, delegable: Boolean): JsonObject {
-        if (resource.status != ResourceStatus.WITHDRAWN.value) throw ResourceNotWithdrawnException(id, resource.status)
-        return json.restored(delegable)
+    private fun restored(id: ResourceId, json: JsonObject, resource: AltinnResource, delegable: Boolean): JsonObject? = when {
+        resource.status == ResourceStatus.WITHDRAWN.value -> json.restored(delegable)
+        resource.status == ResourceStatus.COMPLETED.value && resource.visible == true && resource.delegable == delegable -> null
+        else -> throw ResourceNotWithdrawnException(id, resource.status)
     }
 
     /**
@@ -126,12 +129,12 @@ public class ResourceRegistryClient(
     private suspend fun change(
         id: ResourceId,
         isType: (AltinnResource) -> Boolean,
-        change: (JsonObject, AltinnResource) -> JsonObject,
+        change: (JsonObject, AltinnResource) -> JsonObject?,
     ): AltinnResource? {
         val tokens = tokens()
         val (json, resource) = getResource(id) ?: return null
         if (!isType(resource) || !resource.isKartverkets) return null
-        val changed = change(json, resource)
+        val changed = change(json, resource) ?: return resource
         val request = OutgoingRequest(
             method = HttpMethod.PUT,
             url = resourceUrl(id),

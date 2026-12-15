@@ -135,18 +135,45 @@ class ResourceRegistryClientTest {
         assertTrue(sent.none { it.url.path.endsWith("/policy") }, "Asked Altinn for a policy: $sent")
     }
 
+    /** The sample resource with [status], [delegable] and [visible], and of [type]. */
+    private fun resourceWith(type: String, status: String, delegable: Boolean, visible: Boolean = true) = resourceJson(type)
+        .replace("\"status\": \"Completed\"", "\"status\": $status")
+        .replace("\"delegable\": true", "\"delegable\": $delegable")
+        .replace("\"visible\": true", "\"visible\": $visible")
+
     @Test
-    fun `refuses to restore a resource that is not withdrawn, and changes nothing`(): Unit = runBlocking {
+    fun `gives a resource that is already restored as asked without changing it, so a retry succeeds`(): Unit = runBlocking {
+        for (delegable in listOf(true, false)) {
+            val resource = json(200, resourceWith("GenericAccessResource", "\"Completed\"", delegable))
+
+            val restored = client(resource = resource).restoreGenericAccessResource(id, delegable)
+
+            assertEquals(delegable, restored?.delegable)
+            assertEquals(true, restored?.visible)
+            assertEquals("Completed", restored?.status)
+        }
+        val schema = client(resource = json(200, resourceWith("MaskinportenSchema", "\"Completed\"", delegable = true)))
+            .restoreMaskinportenSchema(id)
+
+        assertEquals(id, schema?.resourceId)
+        assertNothingChanged()
+    }
+
+    @Test
+    fun `refuses to restore a resource that is neither withdrawn nor restored as asked, and changes nothing`(): Unit = runBlocking {
         val restores: List<Pair<String, suspend ResourceRegistryClient.() -> Any?>> = listOf(
             "MaskinportenSchema" to { restoreMaskinportenSchema(id) },
             "GenericAccessResource" to { restoreGenericAccessResource(id, delegable = true) },
         )
 
         for ((type, restore) in restores) {
-            for (status in listOf("\"Completed\"", "\"Deprecated\"", "null")) {
-                val resource = resourceJson(type).replace("\"Completed\"", status)
+            val resources = listOf("\"UnderDevelopment\"", "\"Deprecated\"", "\"Active\"", "null").map {
+                resourceWith(type, it, delegable = true)
+            } + resourceWith(type, "\"Completed\"", delegable = false) +
+                resourceWith(type, "\"Completed\"", delegable = true, visible = false)
 
-                val e = assertFailsWith<ResourceNotWithdrawnException> { client(resource = json(200, resource)).restore() }
+            for (resource in resources) {
+                val e = assertFailsWith<ResourceNotWithdrawnException>(resource) { client(resource = json(200, resource)).restore() }
                 assertEquals(id, e.resourceId)
             }
         }

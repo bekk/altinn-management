@@ -114,6 +114,16 @@ class RestoreGenericAccessResourceTest {
         }
 
     @Test
+    fun `answers 200 without changing anything when the resource is already restored as asked`() =
+        testServer(altinn(resource = restored(delegable = false).toString())) {
+            val response = restore("""{"delegable":false}""")
+
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals(false, Json.decodeFromString(GenericAccessResource.serializer(), response.bodyAsText()).delegable)
+            assertTrue(puts.isEmpty(), "A resource was put: $puts")
+        }
+
+    @Test
     fun `gives 400 with Altinn's reason when Altinn will not make it delegable without a delegationDescription`() = testServer(
         altinn(
             putStatus = 400,
