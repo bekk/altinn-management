@@ -165,6 +165,11 @@ other's changes. This holds for `PUT /api/maskinportenschemas/{id}`, `PUT /api/g
 since, `412`. In both cases nothing is changed. A PUT that succeeds answers with the new `ETag`. A GenericAccessResource
 that has no policy yet has no `ETag` for it, so its first policy is sent with `If-None-Match: *` instead.
 
+An access list's `ETag` is Altinn's version of it, and Altinn checks it as it makes the change, so no change made in
+between is lost. It also changes when the list's members or connected resources change. Altinn has no versions for
+resources and policies, so their `ETag` is a hash of what GET gives, and the server compares it just before it writes.
+A change someone makes in Altinn in that short gap can still be overwritten.
+
 The server's errors follow Problem Details ([RFC 9457](https://www.rfc-editor.org/info/rfc9457/)). They are sent as
 `application/problem+json`. Their `type` is a name that says what went wrong, like `tag:kartverket.no,2026:not-found`,
 and your code can rely on it. A validation error has an `errors` list that names the fields that failed.

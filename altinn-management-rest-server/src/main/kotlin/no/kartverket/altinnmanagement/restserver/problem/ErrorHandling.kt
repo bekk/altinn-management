@@ -9,6 +9,7 @@ import io.ktor.server.plugins.statuspages.StatusPagesConfig
 import io.ktor.server.response.respondText
 import kotlinx.serialization.json.Json
 import no.kartverket.altinnmanagement.client.exception.AccessListAlreadyExistsException
+import no.kartverket.altinnmanagement.client.exception.AccessListChangedException
 import no.kartverket.altinnmanagement.client.exception.AltinnManagementException
 import no.kartverket.altinnmanagement.client.exception.AltinnRejectedException
 import no.kartverket.altinnmanagement.client.exception.InvalidPageTokenException
@@ -71,6 +72,9 @@ internal fun StatusPagesConfig.errorResponses() {
     }
     exception<PreconditionFailedException> { call, cause ->
         call.respondProblem(ProblemType.PRECONDITION_FAILED, HttpStatusCode.PreconditionFailed, cause.message)
+    }
+    exception<AccessListChangedException> { call, _ ->
+        call.respondProblem(ProblemType.PRECONDITION_FAILED, HttpStatusCode.PreconditionFailed, STALE_ETAG)
     }
     exception<ResourceAlreadyExistsException> { call, _ ->
         call.respondProblem(ProblemType.CONFLICT, HttpStatusCode.Conflict, "Altinn already has a resource with this id")

@@ -10,7 +10,6 @@ import no.kartverket.altinnmanagement.client.http.OutgoingRequest
 import no.kartverket.altinnmanagement.client.support.response
 import no.kartverket.altinnmanagement.restserver.TEST_TOKEN
 import no.kartverket.altinnmanagement.restserver.assertProblem
-import no.kartverket.altinnmanagement.restserver.etagOf
 import no.kartverket.altinnmanagement.restserver.problem.ErrorResponse
 import no.kartverket.altinnmanagement.restserver.problem.ProblemType
 import no.kartverket.altinnmanagement.restserver.testServer
@@ -24,11 +23,7 @@ class GetAccessListTest {
     private fun altinn(status: Int = 200) = OutgoingHttpClient { request ->
         sent += request
         if (status == 200) {
-            response(
-                200,
-                "application/json",
-                """{"urn":"urn:altinn:access-list:acme:acme-matrikkel-kunder","identifier":"acme-matrikkel-kunder","name":"Kunder","description":"","createdAt":"2026-11-20T10:15:30.123456+00:00","updatedAt":"2026-11-21T08:00:00+00:00"}""",
-            )
+            taggedList(altinnList("acme-matrikkel-kunder"))
         } else {
             response(status, "application/json", """{"title":"Not Found","status":404}""")
         }
@@ -61,9 +56,9 @@ class GetAccessListTest {
     }
 
     @Test
-    fun `answers with an ETag that is a hash of the body`() = testServer(altinn()) {
+    fun `answers with Altinn's ETag for the list, as a strong one`() = testServer(altinn()) {
         val response = client.get("/api/accesslists/acme-matrikkel-kunder")
 
-        assertEquals(etagOf(response.accessList()), response.headers[HttpHeaders.ETag])
+        assertEquals(etag(7), response.headers[HttpHeaders.ETag])
     }
 }

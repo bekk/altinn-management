@@ -205,7 +205,9 @@ internal val accessListPutOperation: Operation.Builder.() -> Unit = {
     description = "Replaces the name and description of the owner's access list with this id in Altinn. Send both: " +
         "a description that is left out is emptied. The list's members and the resources it is connected to are kept " +
         "as they are. A list that does not exist gives `404`, and is not created. Send the `ETag` from " +
-        "`GET /api/accesslists/{id}` in `If-Match`, so that a change someone else made since is not overwritten."
+        "`GET /api/accesslists/{id}` in `If-Match`, so that a change someone else made since is not overwritten. The " +
+        "`ETag` is Altinn's version of the list, which Altinn checks as it makes the change. It also changes when the " +
+        "list's members or connected resources change."
 
     parameters {
         accessListIdPath()
@@ -246,8 +248,8 @@ internal val accessListPutOperation: Operation.Builder.() -> Unit = {
         notFound("The owner has no access list with this id in Altinn.", "There is no access list with this id")
 
         preconditionFailed(
-            "The list has changed since you got the `ETag` in `If-Match`. Nothing was changed. Get it again, make " +
-                "your change and send the new `ETag`.",
+            "The list, its members or its connected resources have changed since you got the `ETag` in `If-Match`. " +
+                "Nothing was changed. Get it again, make your change and send the new `ETag`.",
         )
 
         preconditionRequired("`If-Match` is missing or `*`. Nothing was changed.")

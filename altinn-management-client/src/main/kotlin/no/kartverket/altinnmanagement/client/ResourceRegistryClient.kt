@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import no.kartverket.altinnmanagement.client.auth.AccessTokenProvider
 import no.kartverket.altinnmanagement.client.exception.AccessListAlreadyExistsException
+import no.kartverket.altinnmanagement.client.exception.AccessListChangedException
 import no.kartverket.altinnmanagement.client.exception.AltinnException
 import no.kartverket.altinnmanagement.client.exception.AltinnRejectedException
 import no.kartverket.altinnmanagement.client.exception.InvalidPageTokenException
@@ -310,15 +311,16 @@ public class ResourceRegistryClient(
     }
 
     /**
-     * The owner's access list [id], or null when the owner has none with this id. Throws [IllegalStateException] when
-     * this client has no [AccessTokenProvider], since Altinn gives access lists only with a token.
+     * The owner's access list [id] with the ETag of this version of it, or null when the owner has none with this id.
+     * Throws [IllegalStateException] when this client has no [AccessTokenProvider], since Altinn gives access lists only
+     * with a token.
      */
-    public suspend fun getAccessList(id: String): AccessList? {
+    public suspend fun getAccessList(id: String): Versioned<AccessList>? {
         val tokens = tokens()
         val response = readWithToken(tokens, accessListUrl(id))
         if (response.statusCode == 404) return null
         if (response.statusCode != 200) throw failed(response)
-        return parse(response, AltinnAccessList.serializer()).toAccessList()
+        return versionedAccessList(response)
     }
 
     /**
@@ -327,20 +329,43 @@ public class ResourceRegistryClient(
      * would not take it, and [IllegalStateException] when this client has no [AccessTokenProvider].
      */
     public suspend fun createAccessList(id: String, name: String, description: String?): AccessList {
-        val response = putAccessList(id, name, description, "If-None-Match")
+        val response = putAccessList(id, name, description, "If-None-Match" to "*")
         if (response.statusCode == 412) throw AccessListAlreadyExistsException(id, response.statusCode, response.body.decodeToString())
         return parse(response, AltinnAccessList.serializer()).toAccessList()
     }
 
     /**
-     * Replaces the name and description of the owner's access list [id], and returns it as Altinn has it, or null when
-     * the owner has no list with this id. A [description] that is null empties it. Throws [AltinnRejectedException]
-     * when Altinn would not take the change, and [IllegalStateException] when this client has no [AccessTokenProvider].
+     * Replaces the name and description of the owner's access list [id] if it is still the version [ifMatch] names, an
+     * ETag from [getAccessList] or from this function. Returns the list as Altinn has it after the change, or null when
+     * the owner has no list with this id. A [description] that is null empties it. Altinn checks the version and
+     * makes the change as one step, so a change someone else makes in between is never overwritten. Throws
+     * [AccessListChangedException] when the list is no longer that version, [AltinnRejectedException] when Altinn would
+     * not take the change, and [IllegalStateException] when this client has no [AccessTokenProvider].
      */
-    public suspend fun updateAccessList(id: String, name: String, description: String?): AccessList? {
-        val response = putAccessList(id, name, description, "If-Match")
-        if (response.statusCode == 412) return null
-        return parse(response, AltinnAccessList.serializer()).toAccessList()
+    public suspend fun updateAccessList(id: String, name: String, description: String?, ifMatch: String): Versioned<AccessList>? {
+        val altinnETag = altinnETag(ifMatch) ?: return missingOrChanged(id)
+        val response = try {
+            putAccessList(id, name, description, "If-Match" to altinnETag)
+        } catch (e: AltinnRejectedException) {
+            // Altinn answers 400 to an ETag it could not have given, which is no version of the list either
+            if (e.reasons.any { INVALID_IF_MATCH in it }) return missingOrChanged(id)
+            throw e
+        }
+        if (response.statusCode == 412) return missingOrChanged(id)
+        return versionedAccessList(response)
+    }
+
+    // Altinn answers 412 both when the list is missing and when it is another version
+    private suspend fun missingOrChanged(id: String): Nothing? {
+        getAccessList(id) ?: return null
+        throw AccessListChangedException(id, 412, "")
+    }
+
+    private fun versionedAccessList(response: OutgoingResponse): Versioned<AccessList> {
+        val list = parse(response, AltinnAccessList.serializer()).toAccessList()
+        val etag = response.header("ETag")?.let(::strongETag)
+            ?: throw AltinnException("$TARGET gave an access list without a weak ETag", response.statusCode, response.body.decodeToString())
+        return Versioned(list, etag)
     }
 
     /**
@@ -480,15 +505,15 @@ public class ResourceRegistryClient(
 
     private fun connectionUrl(id: String, resource: ResourceId) = URI("${connectionsUrl(id)}/${resource.value}")
 
-    // Altinn's PUT both creates and changes, so the condition "*" on whether the list exists says which one it may do.
-    // When the condition fails, Altinn answers 412 and changes nothing
-    private suspend fun putAccessList(id: String, name: String, description: String?, condition: String): OutgoingResponse {
+    // Altinn's PUT both creates and changes, so the condition says which one it may do, and on which version. When the
+    // condition fails, Altinn answers 412 and changes nothing
+    private suspend fun putAccessList(id: String, name: String, description: String?, condition: Pair<String, String>): OutgoingResponse {
         val tokens = tokens()
         val content = AltinnAccessListContent(name, description.orEmpty())
         val request = OutgoingRequest(
             method = HttpMethod.PUT,
             url = accessListUrl(id),
-            headers = mapOf("Content-Type" to "application/json", "Accept" to "application/json", condition to "*"),
+            headers = mapOf("Content-Type" to "application/json", "Accept" to "application/json", condition),
             body = Http.json.encodeToString(AltinnAccessListContent.serializer(), content).encodeToByteArray(),
         )
         return sendWrite(tokens, request) { it == 200 || it == 412 }
@@ -612,3 +637,15 @@ private fun policyFormData(policy: String, boundary: String): ByteArray = (
         policy + "\r\n" +
         "--$boundary--\r\n"
     ).encodeToByteArray()
+
+// Altinn's ETags for an access list are weak, as W/"...", and it takes only weak ones in If-Match. They name a version
+// of the whole list, members and connections included, so the same one always comes with the same list, and this
+// client gives them as strong ones, which is what If-Match compares
+private val QUOTED_TAG = Regex("\"[^\"]*\"")
+
+private fun strongETag(altinnETag: String): String? = altinnETag.trim().removePrefix("W/").takeIf { QUOTED_TAG.matches(it) }
+
+private fun altinnETag(etag: String): String? = etag.trim().takeIf { QUOTED_TAG.matches(it) }?.let { "W/$it" }
+
+// The start of Altinn's message for an If-Match it cannot read, from its RequestConditionCollection model binder
+private const val INVALID_IF_MATCH = "Invalid If-Match header"

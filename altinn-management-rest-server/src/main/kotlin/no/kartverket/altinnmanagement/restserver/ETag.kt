@@ -12,7 +12,10 @@ import no.kartverket.altinnmanagement.restserver.problem.REQUIRE_IF_MATCH_OR_NON
 import java.security.MessageDigest
 import java.util.Base64
 
-/** A strong ETag for [value] as this API shows it: the SHA-256 of its JSON. */
+/**
+ * A strong ETag for [value] as this API shows it: the SHA-256 of its JSON. It is for objects Altinn gives no ETag for,
+ * so a change made between the check and the write is not caught. An access list has Altinn's own ETag instead.
+ */
 internal inline fun <reified T> etagOf(value: T): String {
     val digest = MessageDigest.getInstance("SHA-256").digest(Json.encodeToString(value).encodeToByteArray())
     return "\"${Base64.getUrlEncoder().withoutPadding().encodeToString(digest)}\""
@@ -42,7 +45,7 @@ internal fun ApplicationCall.requireIfMatch(): String = ifMatch(request.headers[
 internal fun ApplicationCall.requirePolicyIfMatch(): String? =
     policyIfMatch(request.headers[HttpHeaders.IfMatch], request.headers[HttpHeaders.IfNoneMatch])
 
-internal suspend inline fun <reified T : Any> ApplicationCall.respondWithETag(value: T) {
-    response.header(HttpHeaders.ETag, etagOf(value))
+internal suspend inline fun <reified T : Any> ApplicationCall.respondWithETag(value: T, etag: String = etagOf(value)) {
+    response.header(HttpHeaders.ETag, etag)
     respond(value)
 }

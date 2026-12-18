@@ -12,7 +12,6 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.utils.io.ExperimentalKtorApi
 import no.kartverket.altinnmanagement.client.ResourceRegistryClient
-import no.kartverket.altinnmanagement.restserver.checkIfMatch
 import no.kartverket.altinnmanagement.restserver.clientCertificate
 import no.kartverket.altinnmanagement.restserver.filtering.CLIENT_CERTIFICATE_HEADER
 import no.kartverket.altinnmanagement.restserver.filtering.ExternalFiltering
@@ -42,17 +41,15 @@ internal fun Route.accessLists(client: ResourceRegistryClient, externalFiltering
 
     get("/api/accesslists/{id}") {
         val list = client.getAccessList(call.pathParameters["id"]!!) ?: throw ResourceNotFoundException("access list")
-        call.respondWithETag(AccessList.from(list))
+        call.respondWithETag(AccessList.from(list.value), list.etag)
     }.describe(accessListGetOperation)
 
     put("/api/accesslists/{id}") {
         val id = accessListId("id", call.pathParameters["id"]!!)
         val list = accessListContent(id, call.accessListRequest())
-        val ifMatch = call.requireIfMatch()
-        val current = client.getAccessList(id) ?: throw ResourceNotFoundException("access list")
-        checkIfMatch(ifMatch, AccessList.from(current))
-        val changed = client.updateAccessList(list.id, list.name, list.description) ?: throw ResourceNotFoundException("access list")
-        call.respondWithETag(AccessList.from(changed))
+        val changed = client.updateAccessList(list.id, list.name, list.description, call.requireIfMatch())
+            ?: throw ResourceNotFoundException("access list")
+        call.respondWithETag(AccessList.from(changed.value), changed.etag)
     }.describe(accessListPutOperation)
 
     delete("/api/accesslists/{id}") {
