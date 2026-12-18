@@ -78,6 +78,16 @@ class RestoreMaskinportenSchemaTest {
     }
 
     @Test
+    fun `answers 200 without changing anything when the resource is already restored`() =
+        testServer(altinn(resource = restoredResource.toString())) {
+            val response = restore()
+
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals("Completed", Json.decodeFromString(MaskinportenSchema.serializer(), response.bodyAsText()).status)
+            assertTrue(puts.isEmpty(), "A resource was put: $puts")
+        }
+
+    @Test
     fun `gives 409 when the resource is not withdrawn, without changing anything`() =
         testServer(altinn(resource = resourceJson().replace("\"Completed\"", "\"Active\""))) {
             restore().assertProblem(ErrorResponse.of(ProblemType.CONFLICT, HttpStatusCode.Conflict, "The resource is not withdrawn"))
