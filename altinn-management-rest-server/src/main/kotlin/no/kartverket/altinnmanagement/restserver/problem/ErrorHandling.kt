@@ -32,6 +32,19 @@ internal val invalidPageToken = FieldError(
 
 internal class ConnectionNotFoundException(detail: String) : RuntimeException(detail)
 
+internal const val REQUIRE_IF_MATCH = "Send If-Match with the ETag from GET on this path"
+
+internal const val REQUIRE_IF_MATCH_OR_NONE =
+    "Send If-Match with the ETag from GET on this path, or If-None-Match: * when the resource has no policy yet"
+
+internal const val STALE_ETAG = "It has changed since you got it. Get it again, make your change and send the new ETag"
+
+internal const val POLICY_EXISTS = "The resource already has a policy. Get it and send its ETag in If-Match"
+
+internal class PreconditionRequiredException(detail: String) : RuntimeException(detail)
+
+internal class PreconditionFailedException(detail: String = STALE_ETAG) : RuntimeException(detail)
+
 internal fun StatusPagesConfig.errorResponses() {
     exception<BadRequestException> { call, cause ->
         val causes = generateSequence<Throwable>(cause) { it.cause }.joinToString(" caused by ") { it.javaClass.name }
@@ -52,6 +65,12 @@ internal fun StatusPagesConfig.errorResponses() {
     }
     exception<ConnectionNotFoundException> { call, cause ->
         call.respondProblem(ProblemType.NOT_FOUND, HttpStatusCode.NotFound, cause.message)
+    }
+    exception<PreconditionRequiredException> { call, cause ->
+        call.respondProblem(ProblemType.PRECONDITION_REQUIRED, HttpStatusCode.PreconditionRequired, cause.message)
+    }
+    exception<PreconditionFailedException> { call, cause ->
+        call.respondProblem(ProblemType.PRECONDITION_FAILED, HttpStatusCode.PreconditionFailed, cause.message)
     }
     exception<ResourceAlreadyExistsException> { call, _ ->
         call.respondProblem(ProblemType.CONFLICT, HttpStatusCode.Conflict, "Altinn already has a resource with this id")
