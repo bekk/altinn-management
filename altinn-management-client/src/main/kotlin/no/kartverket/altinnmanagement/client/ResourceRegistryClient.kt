@@ -72,8 +72,8 @@ public class ResourceRegistryClient(
 
     /**
      * Undoes a withdrawal. Altinn keeps no record of the status the resource had before, so it gets `Completed`. Gives
-     * the resource without changing it when it is already restored, so a retry succeeds. Throws
-     * [ResourceNotWithdrawnException], and changes nothing, when the resource is in any other state.
+     * the resource without changing it when it is already in the state a restore would leave it in, so a retry succeeds.
+     * Throws [ResourceNotWithdrawnException], and changes nothing, when the resource is in any other state.
      */
     public suspend fun restoreMaskinportenSchema(id: ResourceId): MaskinportenSchema? =
         change(id, AltinnResource::isMaskinportenSchema) { json, resource -> restored(id, json, resource, delegable = true) }
@@ -107,9 +107,9 @@ public class ResourceRegistryClient(
 
     /**
      * Undoes a withdrawal. Altinn keeps no record of the status the resource had before, so it gets `Completed`, or
-     * whether it was delegable, so the caller says. Gives the resource without changing it when it is already restored
-     * with this [delegable], so a retry succeeds. Throws [ResourceNotWithdrawnException], and changes nothing, when the
-     * resource is in any other state.
+     * whether it was delegable, so the caller says. Gives the resource without changing it when it is already in the
+     * state a restore with this [delegable] would leave it in, so a retry succeeds. Throws
+     * [ResourceNotWithdrawnException], and changes nothing, when the resource is in any other state.
      */
     public suspend fun restoreGenericAccessResource(id: ResourceId, delegable: Boolean): GenericAccessResource? =
         change(id, AltinnResource::isGenericAccessResource) { json, resource -> restored(id, json, resource, delegable) }

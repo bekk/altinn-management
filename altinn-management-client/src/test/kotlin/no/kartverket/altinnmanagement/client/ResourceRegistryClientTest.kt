@@ -1,6 +1,10 @@
 package no.kartverket.altinnmanagement.client
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import no.kartverket.altinnmanagement.client.auth.AccessToken
 import no.kartverket.altinnmanagement.client.auth.AccessTokenProvider
 import no.kartverket.altinnmanagement.client.exception.AltinnException
@@ -138,15 +142,18 @@ class ResourceRegistryClientTest {
     }
 
     /** The sample resource with [status], [delegable] and [visible], and of [type]. */
-    private fun resourceWith(type: String, status: String, delegable: Boolean, visible: Boolean = true) = resourceJson(type)
-        .replace("\"status\": \"Completed\"", "\"status\": $status")
-        .replace("\"delegable\": true", "\"delegable\": $delegable")
-        .replace("\"visible\": true", "\"visible\": $visible")
+    private fun resourceWith(type: String, status: String?, delegable: Boolean, visible: Boolean = true) = JsonObject(
+        Json.parseToJsonElement(resourceJson(type)).jsonObject + mapOf(
+            "status" to JsonPrimitive(status),
+            "delegable" to JsonPrimitive(delegable),
+            "visible" to JsonPrimitive(visible),
+        ),
+    ).toString()
 
     @Test
     fun `gives a resource that is already restored as asked without changing it, so a retry succeeds`(): Unit = runBlocking {
         for (delegable in listOf(true, false)) {
-            val resource = json(200, resourceWith("GenericAccessResource", "\"Completed\"", delegable))
+            val resource = json(200, resourceWith("GenericAccessResource", "Completed", delegable))
 
             val restored = client(resource = resource).restoreGenericAccessResource(id, delegable)
 
@@ -154,7 +161,7 @@ class ResourceRegistryClientTest {
             assertEquals(true, restored?.visible)
             assertEquals("Completed", restored?.status)
         }
-        val schema = client(resource = json(200, resourceWith("MaskinportenSchema", "\"Completed\"", delegable = true)))
+        val schema = client(resource = json(200, resourceWith("MaskinportenSchema", "Completed", delegable = true)))
             .restoreMaskinportenSchema(id)
 
         assertEquals(id, schema?.resourceId)
@@ -169,10 +176,10 @@ class ResourceRegistryClientTest {
         )
 
         for ((type, restore) in restores) {
-            val resources = listOf("\"UnderDevelopment\"", "\"Deprecated\"", "\"Active\"", "null").map {
+            val resources = listOf("UnderDevelopment", "Deprecated", "Active", null).map {
                 resourceWith(type, it, delegable = true)
-            } + resourceWith(type, "\"Completed\"", delegable = false) +
-                resourceWith(type, "\"Completed\"", delegable = true, visible = false)
+            } + resourceWith(type, "Completed", delegable = false) +
+                resourceWith(type, "Completed", delegable = true, visible = false)
 
             for (resource in resources) {
                 val e = assertFailsWith<ResourceNotWithdrawnException>(resource) { client(resource = json(200, resource)).restore() }
