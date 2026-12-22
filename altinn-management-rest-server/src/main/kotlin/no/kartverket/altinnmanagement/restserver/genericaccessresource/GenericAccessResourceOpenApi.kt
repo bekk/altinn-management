@@ -491,7 +491,7 @@ internal val genericAccessResourceRestoreOperation: Operation.Builder.() -> Unit
         conflict(
             "The GenericAccessResource is neither withdrawn nor already restored with this `delegable`. Nothing was " +
                 "changed.",
-            "The resource is not withdrawn",
+            "The resource is not withdrawn, its status is Deprecated",
         )
 
         badGateway(

@@ -413,7 +413,7 @@ internal val maskinportenSchemaRestoreOperation: Operation.Builder.() -> Unit = 
 
         conflict(
             "The MaskinportenSchema is neither withdrawn nor already restored. Nothing was changed.",
-            "The resource is not withdrawn",
+            "The resource is not withdrawn, its status is Deprecated",
         )
 
         badGateway(

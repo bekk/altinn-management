@@ -88,11 +88,23 @@ class RestoreMaskinportenSchemaTest {
         }
 
     @Test
-    fun `gives 409 when the resource is not withdrawn, without changing anything`() =
-        testServer(altinn(resource = resourceJson().replace("\"Completed\"", "\"Active\""))) {
-            restore().assertProblem(ErrorResponse.of(ProblemType.CONFLICT, HttpStatusCode.Conflict, "The resource is not withdrawn"))
+    fun `gives 409 with the status when the resource is not withdrawn, without changing anything`() =
+        testServer(altinn(resource = resourceJson().replace("\"Completed\"", "\"Deprecated\""))) {
+            restore().assertProblem(
+                ErrorResponse.of(
+                    ProblemType.CONFLICT,
+                    HttpStatusCode.Conflict,
+                    "The resource is not withdrawn, its status is Deprecated",
+                ),
+            )
 
             assertTrue(puts.isEmpty(), "A resource was put: $puts")
+        }
+
+    @Test
+    fun `gives 409 without a status when Altinn has none for the resource`() =
+        testServer(altinn(resource = resourceJson().replace("\"Completed\"", "null"))) {
+            restore().assertProblem(ErrorResponse.of(ProblemType.CONFLICT, HttpStatusCode.Conflict, "The resource is not withdrawn"))
         }
 
     @Test

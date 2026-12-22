@@ -1417,7 +1417,7 @@
                                             "type": "tag:kartverket.no,2026:conflict",
                                             "title": "Conflict",
                                             "status": 409,
-                                            "detail": "The resource is not withdrawn"
+                                            "detail": "The resource is not withdrawn, its status is Deprecated"
                                         }
                                     }
                                 }
@@ -3311,7 +3311,7 @@
                                             "type": "tag:kartverket.no,2026:conflict",
                                             "title": "Conflict",
                                             "status": 409,
-                                            "detail": "The resource is not withdrawn"
+                                            "detail": "The resource is not withdrawn, its status is Deprecated"
                                         }
                                     }
                                 }

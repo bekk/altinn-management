@@ -59,8 +59,9 @@ internal fun StatusPagesConfig.errorResponses() {
     exception<AccessListAlreadyExistsException> { call, _ ->
         call.respondProblem(ProblemType.CONFLICT, HttpStatusCode.Conflict, "Altinn already has an access list with this id")
     }
-    exception<ResourceNotWithdrawnException> { call, _ ->
-        call.respondProblem(ProblemType.CONFLICT, HttpStatusCode.Conflict, "The resource is not withdrawn")
+    exception<ResourceNotWithdrawnException> { call, cause ->
+        val status = cause.status?.let { ", its status is $it" }.orEmpty()
+        call.respondProblem(ProblemType.CONFLICT, HttpStatusCode.Conflict, "The resource is not withdrawn$status")
     }
     exception<AltinnRejectedException> { call, cause ->
         call.application.log.warn("Altinn rejected the change: statusCode=${cause.statusCode}")
