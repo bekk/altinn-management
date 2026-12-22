@@ -444,7 +444,8 @@ internal val genericAccessResourceRestoreOperation: Operation.Builder.() -> Unit
     summary = "Restore a withdrawn GenericAccessResource"
     description = "Undoes a withdrawal: makes the GenericAccessResource `visible` again, `delegable` as given, and sets " +
         "its `status` to `Completed`, since Altinn keeps no record of the status it had before. The rest is kept as it " +
-        "is. A GenericAccessResource that is not withdrawn gives `409`, and is not changed. It only works on " +
+        "is. A GenericAccessResource that is already `Completed`, `visible` and `delegable` as given is given as it " +
+        "is, so a retry succeeds. One in any other state gives `409`, and is not changed. It only works on " +
         "the owner's GenericAccessResources."
 
     parameters {
@@ -462,7 +463,8 @@ internal val genericAccessResourceRestoreOperation: Operation.Builder.() -> Unit
 
     responses {
         HttpStatusCode.OK {
-            description = "The GenericAccessResource as this API sent it to Altinn, since Altinn answers a change without a body."
+            description = "The GenericAccessResource as this API sent it to Altinn, since Altinn answers a change without " +
+                "a body, or as Altinn has it when it was already restored."
             headers { requestId() }
             ContentType.Application.Json {
                 schema = jsonSchema<GenericAccessResource>()
@@ -487,7 +489,8 @@ internal val genericAccessResourceRestoreOperation: Operation.Builder.() -> Unit
         )
 
         conflict(
-            "The GenericAccessResource is not withdrawn, so there is nothing to restore. Nothing was changed.",
+            "The GenericAccessResource is neither withdrawn nor already restored with this `delegable`. Nothing was " +
+                "changed.",
             "The resource is not withdrawn",
         )
 

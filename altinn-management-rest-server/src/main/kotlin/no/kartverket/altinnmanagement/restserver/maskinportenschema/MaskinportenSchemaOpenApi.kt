@@ -376,7 +376,8 @@ internal val maskinportenSchemaRestoreOperation: Operation.Builder.() -> Unit = 
     summary = "Restore a withdrawn MaskinportenSchema"
     description = "Undoes a withdrawal: makes the MaskinportenSchema `delegable` and `visible` again and sets its " +
         "`status` to `Completed`, since Altinn keeps no record of the status it had before. The rest is kept as it is. " +
-        "A MaskinportenSchema that is not withdrawn gives `409`, and is not changed. Like `PUT`, it only works on " +
+        "A MaskinportenSchema that is already `Completed`, `delegable` and `visible` is given as it is, so a retry " +
+        "succeeds. One in any other state gives `409`, and is not changed. Like `PUT`, it only works on " +
         "the owner's MaskinportenSchemas."
 
     parameters {
@@ -386,7 +387,8 @@ internal val maskinportenSchemaRestoreOperation: Operation.Builder.() -> Unit = 
 
     responses {
         HttpStatusCode.OK {
-            description = "The MaskinportenSchema as this API sent it to Altinn, since Altinn answers a change without a body."
+            description = "The MaskinportenSchema as this API sent it to Altinn, since Altinn answers a change without a " +
+                "body, or as Altinn has it when it was already restored."
             headers { requestId() }
             ContentType.Application.Json {
                 schema = jsonSchema<MaskinportenSchema>()
@@ -410,7 +412,7 @@ internal val maskinportenSchemaRestoreOperation: Operation.Builder.() -> Unit = 
         )
 
         conflict(
-            "The MaskinportenSchema is not withdrawn, so there is nothing to restore. Nothing was changed.",
+            "The MaskinportenSchema is neither withdrawn nor already restored. Nothing was changed.",
             "The resource is not withdrawn",
         )
 
