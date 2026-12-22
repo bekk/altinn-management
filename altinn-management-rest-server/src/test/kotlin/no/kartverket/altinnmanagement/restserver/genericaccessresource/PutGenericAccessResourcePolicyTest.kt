@@ -318,9 +318,17 @@ class PutGenericAccessResourcePolicyTest {
     }
 
     @Test
-    fun `gives 502 with If-Match when the current policy has parts this API cannot show, without writing`() =
+    fun `replaces a policy this API cannot show with the ETag from the 502`() =
         testServer(altinn(policy = policyXml(effect = "NotApplicable"))) {
-            putPolicy(ifMatch = "\"stale\"").assertProblem(ErrorResponse.of(ProblemType.UNSUPPORTED_POLICY, HttpStatusCode.BadGateway))
+            assertEquals(HttpStatusCode.NoContent, putPolicy(ifMatch = currentPolicyETag()).status)
+
+            assertEquals(1, sent.count { it.method == HttpMethod.PUT })
+        }
+
+    @Test
+    fun `gives 412 for a stale ETag when this API cannot show the policy, without writing`() =
+        testServer(altinn(policy = policyXml(effect = "NotApplicable"))) {
+            putPolicy(ifMatch = "\"stale\"").assertProblem(stale)
 
             assertNothingWritten()
         }

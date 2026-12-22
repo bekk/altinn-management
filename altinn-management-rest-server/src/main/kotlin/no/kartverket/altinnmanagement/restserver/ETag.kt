@@ -14,7 +14,8 @@ import java.util.Base64
 
 /**
  * A strong ETag for [value] as this API shows it: the SHA-256 of its JSON. It is for objects Altinn gives no ETag for,
- * so a change made between the check and the write is not caught. An access list has Altinn's own ETag instead.
+ * so a change made between the check and the write is not caught. An access list has Altinn's own ETag instead, and a
+ * policy has one from the client, of the file in Altinn.
  */
 internal inline fun <reified T> etagOf(value: T): String {
     val digest = MessageDigest.getInstance("SHA-256").digest(Json.encodeToString(value).encodeToByteArray())

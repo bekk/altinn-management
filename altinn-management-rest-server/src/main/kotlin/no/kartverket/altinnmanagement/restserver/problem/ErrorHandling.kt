@@ -1,11 +1,13 @@
 package no.kartverket.altinnmanagement.restserver.problem
 
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.log
 import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.plugins.statuspages.StatusPagesConfig
+import io.ktor.server.response.header
 import io.ktor.server.response.respondText
 import kotlinx.serialization.json.Json
 import no.kartverket.altinnmanagement.client.exception.AccessListAlreadyExistsException
@@ -110,6 +112,7 @@ internal fun StatusPagesConfig.errorResponses() {
     }
     exception<UnsupportedPolicyException> { call, cause ->
         call.application.log.warn(cause.message, cause)
+        call.response.header(HttpHeaders.ETag, cause.etag)
         call.respondProblem(ProblemType.UNSUPPORTED_POLICY, HttpStatusCode.BadGateway)
     }
     exception<AltinnManagementException> { call, cause ->

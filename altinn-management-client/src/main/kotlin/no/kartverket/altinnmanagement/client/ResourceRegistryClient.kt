@@ -231,20 +231,31 @@ public class ResourceRegistryClient(
         setPolicy(id, MASKINPORTEN_SCHEMA, maskinportenSchemaPolicy(id))
 
     /**
-     * Gives the owner's GenericAccessResource [id] the policy [policy], in place of any policy it has. Returns false,
-     * and changes nothing, when Altinn has no GenericAccessResource of the owner's with this id. Throws
-     * [AltinnRejectedException] when Altinn would not take the policy, and [IllegalStateException] when this client has
-     * no [AccessTokenProvider].
+     * Gives the owner's GenericAccessResource [id] the policy [policy], in place of any policy it has. Returns the
+     * policy's new ETag, or null, and changes nothing, when Altinn has no GenericAccessResource of the owner's with
+     * this id. Throws [AltinnRejectedException] when Altinn would not take the policy, and [IllegalStateException] when
+     * this client has no [AccessTokenProvider].
      */
-    public suspend fun setGenericAccessResourcePolicy(id: ResourceId, policy: GenericAccessResourcePolicy): Boolean =
-        setPolicy(id, GENERIC_ACCESS_RESOURCE, genericAccessResourcePolicy(id, policy))
+    public suspend fun setGenericAccessResourcePolicy(id: ResourceId, policy: GenericAccessResourcePolicy): String? {
+        val xml = genericAccessResourcePolicy(id, policy)
+        return if (setPolicy(id, GENERIC_ACCESS_RESOURCE, xml)) policyETag(xml.encodeToByteArray()) else null
+    }
 
     /**
      * Returns the policy of the owner's GenericAccessResource [id], or null when Altinn has no GenericAccessResource of
      * the owner's with this id, or it has no policy yet. Throws [UnsupportedPolicyException] when the policy has parts
      * that [GenericAccessResourcePolicy] cannot hold.
      */
-    public suspend fun getGenericAccessResourcePolicy(id: ResourceId): GenericAccessResourcePolicy? {
+    public suspend fun getGenericAccessResourcePolicy(id: ResourceId): Versioned<GenericAccessResourcePolicy>? =
+        readPolicy(id)?.let { Versioned(parseGenericAccessResourcePolicy(id, it), policyETag(it)) }
+
+    /**
+     * Returns the ETag that [getGenericAccessResourcePolicy] gives for the policy of [id], also when the policy has
+     * parts that [GenericAccessResourcePolicy] cannot hold, or null when there is no policy to get.
+     */
+    public suspend fun getGenericAccessResourcePolicyETag(id: ResourceId): String? = readPolicy(id)?.let(::policyETag)
+
+    private suspend fun readPolicy(id: ResourceId): ByteArray? {
         val (_, resource) = getResource(id) ?: return null
         if (resource.resourceType != GENERIC_ACCESS_RESOURCE || !resource.isOwnedBy(owner)) return null
         val request = OutgoingRequest(HttpMethod.GET, Http.url(platformBaseUrl, "$RESOURCE_PATH/${id.value}/policy"), mapOf("Accept" to "text/xml"))
@@ -254,7 +265,7 @@ public class ResourceRegistryClient(
             if (e.statusCode == 404) return null
             throw e
         }
-        return parseGenericAccessResourcePolicy(id, response.body)
+        return response.body
     }
 
     private suspend fun setPolicy(id: ResourceId, resourceType: String, policy: String): Boolean {

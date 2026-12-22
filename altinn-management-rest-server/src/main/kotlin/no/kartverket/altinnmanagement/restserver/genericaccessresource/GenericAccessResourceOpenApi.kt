@@ -39,6 +39,7 @@ import no.kartverket.altinnmanagement.restserver.problem.REQUIRE_IF_MATCH_OR_NON
 import no.kartverket.altinnmanagement.restserver.problem.ValidationCode
 import no.kartverket.altinnmanagement.restserver.rejectedByAltinnExample
 import no.kartverket.altinnmanagement.restserver.requestId
+import no.kartverket.altinnmanagement.restserver.unsupportedPolicyETag
 import no.kartverket.altinnmanagement.restserver.unsupportedPolicyExample
 import no.kartverket.altinnmanagement.restserver.validationError
 import no.kartverket.altinnmanagement.restserver.withRequiredNotNull
@@ -198,8 +199,8 @@ internal val genericAccessResourcePolicyPutOperation: Operation.Builder.() -> Un
         "cannot be delegated or used until it has a policy, so call this after `POST /api/genericaccessresources`. " +
         "It only works on the owner's GenericAccessResources. To set the first policy, send `If-None-Match: *`. To " +
         "replace one, send the `ETag` from `GET /api/genericaccessresources/{id}/policy` in `If-Match`, so that a " +
-        "change someone else made since is not overwritten. A policy that GET cannot show has no `ETag`, so it " +
-        "cannot be replaced here."
+        "change someone else made since is not overwritten. When GET answers `502` because it cannot show " +
+        "the policy, that answer has the `ETag` too, so the policy can be replaced, but what it has now is then lost."
 
     parameters {
         idPath("acme-records-lookup")
@@ -259,10 +260,8 @@ internal val genericAccessResourcePolicyPutOperation: Operation.Builder.() -> Un
         )
 
         badGateway(
-            "This API could not get an answer from Altinn, or a token from Maskinporten, or the policy in Altinn " +
-                "has parts this API cannot show, so it cannot be checked against `If-Match`. Your request did not " +
-                "cause it. Altinn may or may not have the policy.",
-            unsupportedPolicyExample,
+            "This API could not get an answer from Altinn, or a token from Maskinporten. Your request did not cause " +
+                "it. Altinn may or may not have the policy.",
         )
 
         internalError()
@@ -304,7 +303,7 @@ internal val genericAccessResourcePolicyGetOperation: Operation.Builder.() -> Un
             "This API could not get an answer from Altinn, or the policy in Altinn has parts this API " +
                 "cannot show, such as a rule with a condition. Your request did not cause it.",
             unsupportedPolicyExample,
-        )
+        ) { unsupportedPolicyETag() }
 
         internalError()
     }

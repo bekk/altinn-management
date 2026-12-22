@@ -123,6 +123,12 @@ internal fun Headers.Builder.etag() = header(HttpHeaders.ETag) {
     schema = JsonSchema(type = JsonType.STRING)
 }
 
+internal fun Headers.Builder.unsupportedPolicyETag() = header(HttpHeaders.ETag) {
+    description = "Only for `unsupported-policy`: the version of the policy. Send it in `If-Match` to replace the policy."
+    required = false
+    schema = JsonSchema(type = JsonType.STRING)
+}
+
 private const val EXAMPLE_ETAG = "\"bWFza2lucG9ydGVuc2NoZW1hLWV4YW1wbGUtZXRhZy0x\""
 
 internal const val ACCESS_LIST_MODE_DESCRIPTION = "Turns access lists on or off for the resource, and keeps the rest " +
@@ -166,11 +172,16 @@ internal fun Responses.Builder.preconditionRequired(description: String, detail:
     listOf("MissingIfMatch" to ErrorResponse.of(ProblemType.PRECONDITION_REQUIRED, HttpStatusCode.PreconditionRequired, detail)),
 )
 
-internal fun Responses.Builder.badGateway(description: String, vararg examples: Pair<String, ErrorResponse>) = problem(
+internal fun Responses.Builder.badGateway(
+    description: String,
+    vararg examples: Pair<String, ErrorResponse>,
+    extraHeaders: Headers.Builder.() -> Unit = {},
+) = problem(
     HttpStatusCode.BadGateway,
     description,
     listOf("UpstreamError" to ErrorResponse.of(ProblemType.UPSTREAM_ERROR, HttpStatusCode.BadGateway, "The call to Altinn failed")) +
         examples,
+    extraHeaders,
 )
 
 internal fun Responses.Builder.internalError() = problem(
@@ -179,10 +190,18 @@ internal fun Responses.Builder.internalError() = problem(
     listOf("InternalError" to ErrorResponse.of(ProblemType.INTERNAL_ERROR, HttpStatusCode.InternalServerError)),
 )
 
-private fun Responses.Builder.problem(status: HttpStatusCode, description: String, examples: List<Pair<String, ErrorResponse>>) {
+private fun Responses.Builder.problem(
+    status: HttpStatusCode,
+    description: String,
+    examples: List<Pair<String, ErrorResponse>>,
+    extraHeaders: Headers.Builder.() -> Unit = {},
+) {
     status {
         this.description = description
-        headers { requestId() }
+        headers {
+            requestId()
+            extraHeaders()
+        }
         ContentType.Application.ProblemJson {
             schema = jsonSchema<ErrorResponse>()
             examples.forEach { (name, value) -> example(name, value) }

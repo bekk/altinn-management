@@ -16,7 +16,6 @@ import no.kartverket.altinnmanagement.client.http.OutgoingRequest
 import no.kartverket.altinnmanagement.client.support.resourceJson
 import no.kartverket.altinnmanagement.client.support.response
 import no.kartverket.altinnmanagement.restserver.assertProblem
-import no.kartverket.altinnmanagement.restserver.etagOf
 import no.kartverket.altinnmanagement.restserver.problem.ErrorResponse
 import no.kartverket.altinnmanagement.restserver.problem.FieldError
 import no.kartverket.altinnmanagement.restserver.problem.ProblemType
@@ -136,21 +135,13 @@ class GetGenericAccessResourcePolicyTest {
     }
 
     @Test
-    fun `gives 502 when the policy has a part this API cannot show`() = testServer(altinn(policy = policyXml(effect = "NotApplicable"))) {
-        client.get("/api/genericaccessresources/acme-matrikkel-brukernavn/policy").assertProblem(
-            ErrorResponse.of(ProblemType.UNSUPPORTED_POLICY, HttpStatusCode.BadGateway),
-        )
-    }
+    fun `gives 502 with an ETag when the policy has a part this API cannot show`() =
+        testServer(altinn(policy = policyXml(effect = "NotApplicable"))) {
+            val response = client.get("/api/genericaccessresources/acme-matrikkel-brukernavn/policy")
 
-    @Test
-    fun `answers with an ETag that is a hash of the body`() = testServer(altinn(policy = policyXml())) {
-        val response = client.get("/api/genericaccessresources/acme-matrikkel-brukernavn/policy")
-
-        assertEquals(
-            etagOf(Json.decodeFromString(GenericAccessResourcePolicy.serializer(), response.bodyAsText())),
-            response.headers[HttpHeaders.ETag],
-        )
-    }
+            response.assertProblem(ErrorResponse.of(ProblemType.UNSUPPORTED_POLICY, HttpStatusCode.BadGateway))
+            assertNotNull(response.headers[HttpHeaders.ETag])
+        }
 
     @Test
     fun `gives the ETag the put answered with, also for a rule with an empty description`() = testServer(altinn()) {

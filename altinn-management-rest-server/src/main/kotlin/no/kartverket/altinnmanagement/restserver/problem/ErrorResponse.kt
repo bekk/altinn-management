@@ -27,7 +27,8 @@ data class ErrorResponse(
 - `tag:kartverket.no,2026:upstream-error` (502): this API could not get a usable answer from Altinn, or from the
   service that says which resources and scopes the calling app has access to. Your request did not cause it.
 - `tag:kartverket.no,2026:unsupported-policy` (502): the policy in Altinn has parts this API cannot show, such as a
-  rule with a condition. Asking again gives the same answer until the policy in Altinn is replaced.
+  rule with a condition. Asking again gives the same answer until the policy in Altinn is replaced. The response has
+  its `ETag`, so you can replace it with a PUT, but what it has now is then lost.
 - `tag:kartverket.no,2026:internal-error` (500): an unexpected error in this API.""",
     )
     val type: ProblemType,
