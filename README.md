@@ -2,7 +2,7 @@
 
 # 🗂️ Fleks · Altinn Management
 
-**Kotlin library and REST service for managing Kartverket's MaskinportenSchema resources in Altinn's Resource
+**Kotlin library and REST service for managing an organisation's resources and access lists in Altinn's Resource
 Registry.**
 
 <br/>
@@ -39,12 +39,14 @@ Registry.**
 
 ## 🎯 About the project
 
-An API that Kartverket offers through Maskinporten can be delegated in Altinn when Altinn's Resource Registry has a
+An API that an organisation offers through Maskinporten can be delegated in Altinn when Altinn's Resource Registry has a
 resource of type `MaskinportenSchema` for it. The resource names the API's Maskinporten scopes, and has the texts
 Altinn shows when access is delegated.
 
-The REST server lets Kartverket's apps manage these resources over plain JSON, without speaking Altinn's API
-themselves. A call only reaches it after the platform has checked that the calling app may make it. When filtering is
+The REST server lets the organisation's apps manage these resources over plain JSON, without speaking Altinn's API
+themselves. It manages the resources of one organisation, the owner, which it is set up for with
+`ALTINN_ORGANISATION_NUMBER` and `ALTINN_ORG_CODE`. It treats resources and access lists of any other organisation
+as missing. A call only reaches it after the platform has checked that the calling app may make it. When filtering is
 on, lists only show the resources the calling app has access to.
 
 > [!NOTE]
@@ -89,11 +91,12 @@ curl -i localhost:8080/api/maskinportenschemas
 
 `.env.example` sets `ALTINN_ENVIRONMENT` to `LOCAL`, so the server talks to the mock instead of Altinn, and needs no
 real Maskinporten client. Some of what Altinn offers is public, like the access packages, and the mock leaves it out:
-with `LOCAL`, the server reads it from TT02 instead. The mock starts from a few of Kartverket's resources each time. See
-its [README](mock-api/README.md) for what it plays and how closely it follows Altinn.
+with `LOCAL`, the server reads it from TT02 instead. The mock starts from a few resources of a made-up organisation,
+Acme (`999999999`, org code `acme`), each time, and `.env.example` sets the server up for Acme. See its
+[README](mock-api/README.md) for what it plays and how closely it follows Altinn.
 
 The mock also plays the filtering service, and gives every caller access to the resources that start with `nrl-` and
-the scopes that start with `kartverk:nrl.`. To try filtering, set `EXTERNAL_FILTERING_ENABLED=true` in `.env` and
+the scopes that start with `acme:nrl.`. To try filtering, set `EXTERNAL_FILTERING_ENABLED=true` in `.env` and
 restart `dev.sh`. Lists then need the `X-Forwarded-Client-Cert` header, which Istio sets in the cluster, and any value
 will do locally:
 
@@ -111,7 +114,7 @@ setting them yourself.
 
 | Endpoint                                                    | What it is                                                              |
 | :---------------------------------------------------------- | :---------------------------------------------------------------------- |
-| `GET /api/maskinportenschemas`                              | Lists Kartverket's MaskinportenSchemas, or with `?scope=` those for one |
+| `GET /api/maskinportenschemas`                              | Lists the owner's MaskinportenSchemas, or with `?scope=` those for one  |
 | `POST /api/maskinportenschemas`                             | Creates a MaskinportenSchema                                            |
 | `GET /api/maskinportenschemas/{id}`                         | Gets a MaskinportenSchema                                               |
 | `PUT /api/maskinportenschemas/{id}`                         | Changes a MaskinportenSchema                                            |
@@ -119,7 +122,7 @@ setting them yourself.
 | `PUT /api/maskinportenschemas/{id}/restore`                 | Restores a withdrawn MaskinportenSchema                                 |
 | `PUT /api/maskinportenschemas/{id}/accesslistmode`          | Turns access lists on or off for a MaskinportenSchema                   |
 | `PUT /api/maskinportenschemas/{id}/policy`                  | Gives a MaskinportenSchema the policy every MaskinportenSchema gets     |
-| `GET /api/genericaccessresources`                           | Lists Kartverket's GenericAccessResources                               |
+| `GET /api/genericaccessresources`                           | Lists the owner's GenericAccessResources                                |
 | `POST /api/genericaccessresources`                          | Creates a GenericAccessResource                                         |
 | `GET /api/genericaccessresources/{id}`                      | Gets a GenericAccessResource                                            |
 | `PUT /api/genericaccessresources/{id}`                      | Changes a GenericAccessResource                                         |
@@ -128,8 +131,8 @@ setting them yourself.
 | `PUT /api/genericaccessresources/{id}/accesslistmode`       | Turns access lists on or off for a GenericAccessResource                |
 | `PUT /api/genericaccessresources/{id}/policy`               | Sets or replaces the policy of a GenericAccessResource                  |
 | `GET /api/genericaccessresources/{id}/policy`               | Gets the policy of a GenericAccessResource                              |
-| `GET /api/accesslists`                                      | Lists Kartverket's access lists                                         |
-| `GET /api/accesslists?resource={id}`                        | Lists Kartverket's access lists that are connected to a resource        |
+| `GET /api/accesslists`                                      | Lists the owner's access lists                                          |
+| `GET /api/accesslists?resource={id}`                        | Lists the owner's access lists that are connected to a resource         |
 | `GET /api/accesslists/{id}`                                 | Gets an access list                                                     |
 | `POST /api/accesslists`                                     | Creates an access list                                                  |
 | `PUT /api/accesslists/{id}`                                 | Changes an access list's name and description                           |
@@ -154,6 +157,23 @@ has access to the resource's id.
 Every call gets a request id: the caller's `X-Request-Id` header, or a new UUID when it is missing or not safe to log.
 The server logs it on every line of the call as `request_id`, and sends it back in the response's `X-Request-Id`
 header, so a caller can tell us which call to look for.
+
+A PUT that replaces what you have read must say which version it replaces, so that two callers do not overwrite each
+other's changes. This holds for `PUT /api/maskinportenschemas/{id}`, `PUT /api/genericaccessresources/{id}`,
+`PUT /api/genericaccessresources/{id}/policy` and `PUT /api/accesslists/{id}`. GET on the same path answers with an
+`ETag` header: send it back in `If-Match`. Without `If-Match` the server answers `428`, and when the object has changed
+since, `412`. In both cases nothing is changed. A PUT that succeeds answers with the new `ETag`. A GenericAccessResource
+that has no policy yet has no `ETag` for it, so its first policy is sent with `If-None-Match: *` instead.
+
+An access list's `ETag` is Altinn's version of it, and Altinn checks it as it makes the change, so no change made in
+between is lost. It also changes when the list's members or connected resources change. Altinn has no versions for
+resources and policies, so their `ETag` is a hash: of what GET gives for a resource, and of the XACML file in Altinn for
+a policy. The server compares it just before it writes. A change someone makes in Altinn in that short gap can still be
+overwritten.
+
+A policy made outside this API, such as in Altinn Studio, can have parts this API cannot show. GET then answers `502`
+with the type `tag:kartverket.no,2026:unsupported-policy`, and with the policy's `ETag`. To replace the policy, send
+that `ETag` in `If-Match`. What the policy had is then lost, so look at it in Altinn first.
 
 The server's errors follow Problem Details ([RFC 9457](https://www.rfc-editor.org/info/rfc9457/)). They are sent as
 `application/problem+json`. Their `type` is a name that says what went wrong, like `tag:kartverket.no,2026:not-found`,
@@ -180,8 +200,12 @@ val httpClient = JavaOutgoingHttpClient(
 val client = ResourceRegistryClient(
     platformBaseUrl = AltinnEnvironment.TT02.platformBaseUrl,
     httpClient = httpClient,
+    owner = ResourceOwner(organisationNumber = "999999999", orgCode = "acme"),
 )
 ```
+
+The client only acts on the resources and access lists of `owner`. It gives new resources to `owner`, and treats a
+resource or access list of any other organisation as missing.
 
 Build one client and reuse it.
 
@@ -189,10 +213,10 @@ Build one client and reuse it.
 
 ```kotlin
 val schemas = client.listMaskinportenSchemas()
-val schema = client.getMaskinportenSchema(ResourceId.of("kv-matrikkel-brukernavn"))
+val schema = client.getMaskinportenSchema(ResourceId.of("acme-weather-api"))
 ```
 
-`listMaskinportenSchemas` gives Kartverket's resources of type `MaskinportenSchema`. `getMaskinportenSchema` gives
+`listMaskinportenSchemas` gives the owner's resources of type `MaskinportenSchema`. `getMaskinportenSchema` gives
 `null` when Altinn has no resource with the id, or one of another type or owned by another organisation.
 `ResourceId.of` takes 4 or more of `a-z`, `0-9`, `_` and `-`, like Altinn.
 
@@ -233,6 +257,8 @@ The server picks one with `ALTINN_ENVIRONMENT`, which also takes `LOCAL` for the
 | Variable                           | Required             | Default | What it is                                                                     |
 | :--------------------------------- | :------------------- | :------ | :----------------------------------------------------------------------------- |
 | `ALTINN_ENVIRONMENT`               | yes                  | -       | Which Altinn and Maskinporten to call: `TT02`, `PROD` or `LOCAL` for the mock  |
+| `ALTINN_ORGANISATION_NUMBER`       | yes                  | -       | The owner's organisation number, 9 digits, like `991825827`                    |
+| `ALTINN_ORG_CODE`                  | yes                  | -       | The owner's org code in Altinn, like `digdir`                                  |
 | `MASKINPORTEN_CLIENT_ID`           | yes                  | -       | Our Maskinporten client. `LOCAL` takes any id                                  |
 | `MASKINPORTEN_CLIENT_JWK`          | yes                  | -       | The client's private key, as an RSA JWK on one line, with its registered `kid` |
 | `EXTERNAL_FILTERING_ENABLED`       | no                   | `false` | Whether lists only show the resources the calling app has access to            |

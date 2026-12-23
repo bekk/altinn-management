@@ -51,7 +51,7 @@ class RestoreMaskinportenSchemaTest {
         }
     }
 
-    private suspend fun ApplicationTestBuilder.restore(id: String = "kv-matrikkel-brukernavn") =
+    private suspend fun ApplicationTestBuilder.restore(id: String = "acme-matrikkel-brukernavn") =
         client.put("/api/maskinportenschemas/$id/restore")
 
     private val puts get() = sent.filter { it.method == HttpMethod.PUT }
@@ -67,7 +67,7 @@ class RestoreMaskinportenSchemaTest {
         assertEquals("Completed", schema.status)
         assertEquals(true, schema.delegable)
         assertEquals(true, schema.visible)
-        assertEquals(listOf("kartverk:matrikkel:brukernavn"), schema.scopes)
+        assertEquals(listOf("acme:matrikkel:brukernavn"), schema.scopes)
     }
 
     @Test
@@ -76,6 +76,16 @@ class RestoreMaskinportenSchemaTest {
 
         assertEquals(restoredResource, sentResource)
     }
+
+    @Test
+    fun `answers 200 without changing anything when the resource is already restored`() =
+        testServer(altinn(resource = restoredResource.toString())) {
+            val response = restore()
+
+            assertEquals(HttpStatusCode.OK, response.status)
+            assertEquals("Completed", Json.decodeFromString(MaskinportenSchema.serializer(), response.bodyAsText()).status)
+            assertTrue(puts.isEmpty(), "A resource was put: $puts")
+        }
 
     @Test
     fun `gives 409 when the resource is not withdrawn, without changing anything`() =
@@ -87,7 +97,7 @@ class RestoreMaskinportenSchemaTest {
 
     @Test
     fun `gives 400 for an id Altinn would not accept, without asking Altinn`() = testServer(altinn()) {
-        restore("Kv-matrikkel").assertProblem(
+        restore("Acme-matrikkel").assertProblem(
             ErrorResponse.of(
                 ProblemType.VALIDATION_ERROR,
                 HttpStatusCode.BadRequest,

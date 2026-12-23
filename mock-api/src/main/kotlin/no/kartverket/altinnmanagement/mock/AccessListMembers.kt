@@ -29,18 +29,18 @@ class AccessListMembers(private val parties: List<Party>) {
         return rest.take(PAGE_SIZE).map { (uuid, since) -> member(parties.first { it.uuid == uuid }, since) } to rest.getOrNull(PAGE_SIZE)?.key
     }
 
-    /** Adds the parties to the list [id], keeping when those already on it were added. */
-    fun add(id: String, added: Collection<Party>) {
+    /** Adds the parties to the list [id], keeping when those already on it were added. Returns whether any was new. */
+    fun add(id: String, added: Collection<Party>): Boolean {
         val now = altinnTimestamp()
         synchronized(this) {
             val list = members.getOrPut(id) { TreeMap() }
-            added.forEach { list.putIfAbsent(it.uuid, now) }
+            return added.map { list.putIfAbsent(it.uuid, now) == null }.any { it }
         }
     }
 
-    fun remove(id: String, removed: Collection<Party>) {
-        synchronized(this) { members[id]?.keys?.removeAll(removed.map { it.uuid }.toSet()) }
-    }
+    /** Removes the parties from the list [id]. Returns whether any was on it. */
+    fun remove(id: String, removed: Collection<Party>): Boolean =
+        synchronized(this) { members[id]?.keys?.removeAll(removed.map { it.uuid }.toSet()) ?: false }
 
     /** Removes every member of the list [id]. */
     fun clear(id: String) {
@@ -61,9 +61,9 @@ class AccessListMembers(private val parties: List<Party>) {
     companion object {
         const val PAGE_SIZE = 100
 
-        /** Kartverket, Digdir and a synthetic organisation from the test Enhetsregister, with made-up party ids and uuids. */
+        /** Acme, Digdir and a synthetic organisation from the test Enhetsregister, with made-up party ids and uuids. */
         fun seeded() = AccessListMembers(
-            listOf("971040238", "991825827", "311718371").mapIndexed { index, number ->
+            listOf("999999999", "991825827", "311718371").mapIndexed { index, number ->
                 Party(UUID.nameUUIDFromBytes(number.toByteArray()).toString(), 50_000_001L + index, number)
             },
         )

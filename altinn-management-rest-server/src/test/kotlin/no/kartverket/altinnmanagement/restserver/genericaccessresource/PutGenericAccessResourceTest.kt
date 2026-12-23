@@ -1,9 +1,13 @@
 package no.kartverket.altinnmanagement.restserver.genericaccessresource
 
+import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.ApplicationTestBuilder
@@ -22,17 +26,22 @@ import no.kartverket.altinnmanagement.restserver.MultilingualText
 import no.kartverket.altinnmanagement.restserver.TEST_TOKEN
 import no.kartverket.altinnmanagement.restserver.assertProblem
 import no.kartverket.altinnmanagement.restserver.errorResponse
+import no.kartverket.altinnmanagement.restserver.etagOf
 import no.kartverket.altinnmanagement.restserver.genericAccessResourceNotFound
 import no.kartverket.altinnmanagement.restserver.problem.ErrorResponse
 import no.kartverket.altinnmanagement.restserver.problem.FieldError
 import no.kartverket.altinnmanagement.restserver.problem.ProblemType
+import no.kartverket.altinnmanagement.restserver.problem.STALE_ETAG
 import no.kartverket.altinnmanagement.restserver.problem.ValidationCode
 import no.kartverket.altinnmanagement.restserver.testServer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+
+private const val CURRENT = "current"
 
 class PutGenericAccessResourceTest {
 
@@ -53,14 +62,14 @@ class PutGenericAccessResourceTest {
         }
     }
 
-    private val path = "/api/genericaccessresources/kv-matrikkel-brukernavn"
+    private val path = "/api/genericaccessresources/acme-matrikkel-brukernavn"
 
     private val body = """
         {
           "title": { "en": "New Cadastre API", "nb": "Ny Matrikkel API", "nn": "Ny Matrikkel API" },
           "description": { "en": "New description.", "nb": "Ny beskrivelse.", "nn": "Ny skildring." },
           "delegationDescription": { "en": "New rights.", "nb": "Nye rettigheter.", "nn": "Nye rettar." },
-          "homepage": "https://kartverket.no/ny",
+          "homepage": "https://example.com/ny",
           "contactPoints": [{ "category": "Kundesenter", "email": "post@kartverket.no" }],
           "keywords": [{ "word": "ny", "language": "nb" }]
         }
@@ -76,11 +85,25 @@ class PutGenericAccessResourceTest {
 
     private val withoutDelegationDescription = requiredOnly.replace(Regex(""",\s*"delegationDescription": \{[^}]*\}"""), "")
 
-    private suspend fun ApplicationTestBuilder.put(body: String, path: String = this@PutGenericAccessResourceTest.path) =
-        client.put(path) {
+    // CURRENT sends the ETag a GET gives at the time, or one that matches nothing when the GET gives none; null sends no If-Match
+    private suspend fun ApplicationTestBuilder.put(
+        body: String,
+        path: String = this@PutGenericAccessResourceTest.path,
+        ifMatch: String? = CURRENT,
+    ): HttpResponse {
+        val etag = if (ifMatch == CURRENT) currentETag(path) else ifMatch
+        return client.put(path) {
             contentType(ContentType.Application.Json)
+            etag?.let { header(HttpHeaders.IfMatch, it) }
             setBody(body)
         }
+    }
+
+    private suspend fun ApplicationTestBuilder.currentETag(path: String = this@PutGenericAccessResourceTest.path): String {
+        val etag = client.get(path).headers[HttpHeaders.ETag] ?: "\"none\""
+        sent.clear()
+        return etag
+    }
 
     private val puts get() = sent.filter { it.method == HttpMethod.PUT }
 
@@ -99,11 +122,11 @@ class PutGenericAccessResourceTest {
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals(
             GenericAccessResource(
-                resourceId = "kv-matrikkel-brukernavn",
+                resourceId = "acme-matrikkel-brukernavn",
                 title = MultilingualText(en = "New Cadastre API", nb = "Ny Matrikkel API", nn = "Ny Matrikkel API"),
                 description = MultilingualText(en = "New description.", nb = "Ny beskrivelse.", nn = "Ny skildring."),
                 delegationDescription = MultilingualText(en = "New rights.", nb = "Nye rettigheter.", nn = "Nye rettar."),
-                homepage = "https://kartverket.no/ny",
+                homepage = "https://example.com/ny",
                 contactPoints = listOf(ContactPoint(category = "Kundesenter", email = "post@kartverket.no")),
                 keywords = listOf(Keyword(word = "ny", language = "nb")),
                 status = "Completed",
@@ -121,10 +144,10 @@ class PutGenericAccessResourceTest {
 
         val (get, put) = sent
         assertEquals(HttpMethod.GET, get.method)
-        assertEquals("https://platform.tt02.altinn.no/resourceregistry/api/v1/resource/kv-matrikkel-brukernavn", get.url.toString())
+        assertEquals("https://platform.tt02.altinn.no/resourceregistry/api/v1/resource/acme-matrikkel-brukernavn", get.url.toString())
         assertNull(get.headers["Authorization"])
         assertEquals(HttpMethod.PUT, put.method)
-        assertEquals("https://platform.tt02.altinn.no/resourceregistry/api/v1/resource/kv-matrikkel-brukernavn", put.url.toString())
+        assertEquals("https://platform.tt02.altinn.no/resourceregistry/api/v1/resource/acme-matrikkel-brukernavn", put.url.toString())
         assertEquals("Bearer $TEST_TOKEN", put.headers["Authorization"])
         assertEquals("application/json", put.headers["Content-Type"])
     }
@@ -140,7 +163,7 @@ class PutGenericAccessResourceTest {
                 "title" to """{ "en": "New Cadastre API", "nb": "Ny Matrikkel API", "nn": "Ny Matrikkel API" }""",
                 "description" to """{ "en": "New description.", "nb": "Ny beskrivelse.", "nn": "Ny skildring." }""",
                 "rightDescription" to """{ "en": "New rights.", "nb": "Nye rettigheter.", "nn": "Nye rettar." }""",
-                "homepage" to "\"https://kartverket.no/ny\"",
+                "homepage" to "\"https://example.com/ny\"",
                 "contactPoints" to """[{ "category": "Kundesenter", "email": "post@kartverket.no" }]""",
                 "keywords" to """[{ "word": "ny", "language": "nb" }]""",
             )
@@ -181,14 +204,14 @@ class PutGenericAccessResourceTest {
 
     @Test
     fun `accepts the resourceId in the body when it is the id in the path`() = testServer(altinn()) {
-        val response = put(body.replaceFirst("{", """{ "resourceId": "kv-matrikkel-brukernavn","""))
+        val response = put(body.replaceFirst("{", """{ "resourceId": "acme-matrikkel-brukernavn","""))
 
         assertEquals(HttpStatusCode.OK, response.status)
     }
 
     @Test
     fun `gives 400 when the resourceId in the body is not the id in the path, without asking Altinn`() = testServer(altinn()) {
-        put(body.replaceFirst("{", """{ "resourceId": "kv-annen-ressurs",""")).assertProblem(
+        put(body.replaceFirst("{", """{ "resourceId": "acme-annen-ressurs",""")).assertProblem(
             validationError(FieldError("resourceId", ValidationCode.INVALID_FORMAT, "resourceId must be the id in the path")),
         )
 
@@ -265,7 +288,7 @@ class PutGenericAccessResourceTest {
 
     @Test
     fun `gives 400 for an id Altinn would not accept, without asking Altinn`() = testServer(altinn()) {
-        put(body, path = "/api/genericaccessresources/Kv-matrikkel").assertProblem(
+        put(body, path = "/api/genericaccessresources/Acme-matrikkel").assertProblem(
             validationError(FieldError("id", ValidationCode.INVALID_FORMAT, "id must be 4 or more of a-z, 0-9, _ and -")),
         )
 
@@ -278,8 +301,8 @@ class PutGenericAccessResourceTest {
             "not json",
             "",
             "[]",
-            body.replace("\"https://kartverket.no/ny\"", "42"),
-            body.replaceFirst("{", """{ "scopes": ["kartverk:matrikkel:ny"],"""),
+            body.replace("\"https://example.com/ny\"", "42"),
+            body.replaceFirst("{", """{ "scopes": ["acme:matrikkel:ny"],"""),
             body.replaceFirst("{", """{ "delegable": false,"""),
             body.replaceFirst("{", """{ "status": "Withdrawn","""),
         )
@@ -309,4 +332,34 @@ class PutGenericAccessResourceTest {
 
             assertTrue(puts.isEmpty(), "A resource was put: $puts")
         }
+
+    @Test
+    fun `gives 412 for an ETag that is not current, without writing to Altinn`() = testServer(altinn()) {
+        put(body, ifMatch = "\"stale\"").assertProblem(
+            ErrorResponse.of(ProblemType.PRECONDITION_FAILED, HttpStatusCode.PreconditionFailed, STALE_ETAG),
+        )
+
+        assertTrue(puts.isEmpty(), "A resource was put: $puts")
+    }
+
+    @Test
+    fun `answers with the new ETag, which a GET right after gives too`() {
+        var stored = genericAccessResource
+        val altinn = OutgoingHttpClient { request ->
+            if (request.method == HttpMethod.PUT) stored = request.body!!.decodeToString()
+            response(200, "application/json; charset=utf-8", if (request.method == HttpMethod.GET) stored else "")
+        }
+        testServer(altinn) {
+            val before = currentETag()
+            val response = put(body, ifMatch = before)
+            val etag = response.headers[HttpHeaders.ETag]
+
+            assertEquals(
+                etagOf(Json.decodeFromString(GenericAccessResource.serializer(), response.bodyAsText())),
+                etag,
+            )
+            assertEquals(etag, currentETag())
+            assertNotEquals(before, etag)
+        }
+    }
 }

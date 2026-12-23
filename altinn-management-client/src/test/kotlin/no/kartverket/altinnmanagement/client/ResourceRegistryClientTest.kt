@@ -1,6 +1,10 @@
 package no.kartverket.altinnmanagement.client
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import no.kartverket.altinnmanagement.client.auth.AccessToken
 import no.kartverket.altinnmanagement.client.auth.AccessTokenProvider
 import no.kartverket.altinnmanagement.client.exception.AltinnException
@@ -14,6 +18,7 @@ import no.kartverket.altinnmanagement.client.http.OutgoingResponse
 import no.kartverket.altinnmanagement.client.support.recording
 import no.kartverket.altinnmanagement.client.support.resourceJson
 import no.kartverket.altinnmanagement.client.support.response
+import no.kartverket.altinnmanagement.client.support.testOwner
 import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -34,9 +39,9 @@ class ResourceRegistryClientTest {
         }
     }
 
-    private val id = ResourceId.of("kv-matrikkel-brukernavn")
+    private val id = ResourceId.of("acme-matrikkel-brukernavn")
     private val text = MultilingualText(en = "Text", nb = "Tekst", nn = "Tekst")
-    private val newSchema = NewMaskinportenSchema(id, listOf("kartverk:a"), text, text, text)
+    private val newSchema = NewMaskinportenSchema(id, listOf("acme:a"), text, text, text)
     private val policy = GenericAccessResourcePolicy(
         rules = listOf(PolicyRule(subjects = listOf(listOf("urn:altinn:accesspackage:eksplisitt")), actions = listOf("access"))),
     )
@@ -58,16 +63,17 @@ class ResourceRegistryClientTest {
                 else -> resource
             }
         },
+        testOwner,
         accessTokenProvider,
     )
 
     private fun client(httpClient: OutgoingHttpClient) =
-        ResourceRegistryClient(AltinnEnvironment.TT02.platformBaseUrl, httpClient, tokens)
+        ResourceRegistryClient(AltinnEnvironment.TT02.platformBaseUrl, httpClient, testOwner, tokens)
 
-    // Every call that acts only on Kartverket's resources of one type, giving null, or false, when there is none
+    // Every call that acts only on Acme's resources of one type, giving null, or false, when there is none
     private val maskinportenSchemaCalls: List<suspend ResourceRegistryClient.(ResourceId) -> Any?> = listOf(
         { getMaskinportenSchema(it) },
-        { updateMaskinportenSchema(it) { MaskinportenSchemaContent(listOf("kartverk:a"), text, text, text, null, emptyList(), emptyList()) } },
+        { updateMaskinportenSchema(it) { MaskinportenSchemaContent(listOf("acme:a"), text, text, text, null, emptyList(), emptyList()) } },
         { withdrawMaskinportenSchema(it) },
         { restoreMaskinportenSchema(it) },
         { setMaskinportenSchemaAccessListMode(it, AccessListMode.ENABLED) },
@@ -80,8 +86,9 @@ class ResourceRegistryClientTest {
         { withdrawGenericAccessResource(it) },
         { restoreGenericAccessResource(it, delegable = true) },
         { setGenericAccessResourceAccessListMode(it, AccessListMode.ENABLED) },
-        { setGenericAccessResourcePolicy(it, policy).takeIf { set -> set } },
+        { setGenericAccessResourcePolicy(it, policy) },
         { getGenericAccessResourcePolicy(it) },
+        { getGenericAccessResourcePolicyETag(it) },
     )
 
     private fun assertNothingChanged() = assertTrue(sent.all { it.method == HttpMethod.GET }, "Altinn was changed: $sent")
@@ -93,7 +100,7 @@ class ResourceRegistryClientTest {
 
     @Test
     fun `refuses to change a resource without an AccessTokenProvider, before asking Altinn`(): Unit = runBlocking {
-        val content = MaskinportenSchemaContent(listOf("kartverk:a"), text, text, text, null, emptyList(), emptyList())
+        val content = MaskinportenSchemaContent(listOf("acme:a"), text, text, text, null, emptyList(), emptyList())
 
         assertFailsWith<IllegalStateException> { client(accessTokenProvider = null).updateMaskinportenSchema(id) { content } }
         assertTrue(sent.isEmpty(), "Altinn was called: $sent")
@@ -101,7 +108,7 @@ class ResourceRegistryClientTest {
 
     @Test
     fun `refuses to create a resource with an id that Altinn uses as a route, before asking Altinn`(): Unit = runBlocking {
-        val schema = NewMaskinportenSchema(ResourceId.of("search"), listOf("kartverk:a"), text, text, text)
+        val schema = NewMaskinportenSchema(ResourceId.of("search"), listOf("acme:a"), text, text, text)
 
         assertFailsWith<IllegalArgumentException> { client().createMaskinportenSchema(schema) }
         assertTrue(sent.isEmpty(), "Altinn was called: $sent")
@@ -119,12 +126,12 @@ class ResourceRegistryClientTest {
 
     @Test
     fun `treats a resource of another type, another organisation's or one without an owner as not there`(): Unit = runBlocking {
-        fun notKartverkets(type: String) = listOf(
-            resourceJson(type).replace("\"971040238\"", "\"981544315\""),
-            """{"identifier":"kv-matrikkel-brukernavn","resourceType":"$type"}""",
+        fun notTheOwners(type: String) = listOf(
+            resourceJson(type).replace("\"999999999\"", "\"981544315\""),
+            """{"identifier":"acme-matrikkel-brukernavn","resourceType":"$type"}""",
         )
-        val notThere = maskinportenSchemaCalls.map { it to notKartverkets("MaskinportenSchema") + resourceJson("GenericAccessResource") } +
-            genericAccessResourceCalls.map { it to notKartverkets("GenericAccessResource") + resourceJson("MaskinportenSchema") }
+        val notThere = maskinportenSchemaCalls.map { it to notTheOwners("MaskinportenSchema") + resourceJson("GenericAccessResource") } +
+            genericAccessResourceCalls.map { it to notTheOwners("GenericAccessResource") + resourceJson("MaskinportenSchema") }
 
         for ((call, resources) in notThere) {
             for (resource in resources) {
@@ -135,18 +142,48 @@ class ResourceRegistryClientTest {
         assertTrue(sent.none { it.url.path.endsWith("/policy") }, "Asked Altinn for a policy: $sent")
     }
 
+    /** The sample resource with [status], [delegable] and [visible], and of [type]. */
+    private fun resourceWith(type: String, status: String?, delegable: Boolean, visible: Boolean = true) = JsonObject(
+        Json.parseToJsonElement(resourceJson(type)).jsonObject + mapOf(
+            "status" to JsonPrimitive(status),
+            "delegable" to JsonPrimitive(delegable),
+            "visible" to JsonPrimitive(visible),
+        ),
+    ).toString()
+
     @Test
-    fun `refuses to restore a resource that is not withdrawn, and changes nothing`(): Unit = runBlocking {
+    fun `gives a resource that is already restored as asked without changing it, so a retry succeeds`(): Unit = runBlocking {
+        for (delegable in listOf(true, false)) {
+            val resource = json(200, resourceWith("GenericAccessResource", "Completed", delegable))
+
+            val restored = client(resource = resource).restoreGenericAccessResource(id, delegable)
+
+            assertEquals(delegable, restored?.delegable)
+            assertEquals(true, restored?.visible)
+            assertEquals("Completed", restored?.status)
+        }
+        val schema = client(resource = json(200, resourceWith("MaskinportenSchema", "Completed", delegable = true)))
+            .restoreMaskinportenSchema(id)
+
+        assertEquals(id, schema?.resourceId)
+        assertNothingChanged()
+    }
+
+    @Test
+    fun `refuses to restore a resource that is neither withdrawn nor restored as asked, and changes nothing`(): Unit = runBlocking {
         val restores: List<Pair<String, suspend ResourceRegistryClient.() -> Any?>> = listOf(
             "MaskinportenSchema" to { restoreMaskinportenSchema(id) },
             "GenericAccessResource" to { restoreGenericAccessResource(id, delegable = true) },
         )
 
         for ((type, restore) in restores) {
-            for (status in listOf("\"Completed\"", "\"Deprecated\"", "null")) {
-                val resource = resourceJson(type).replace("\"Completed\"", status)
+            val resources = listOf("UnderDevelopment", "Deprecated", "Active", null).map {
+                resourceWith(type, it, delegable = true)
+            } + resourceWith(type, "Completed", delegable = false) +
+                resourceWith(type, "Completed", delegable = true, visible = false)
 
-                val e = assertFailsWith<ResourceNotWithdrawnException> { client(resource = json(200, resource)).restore() }
+            for (resource in resources) {
+                val e = assertFailsWith<ResourceNotWithdrawnException>(resource) { client(resource = json(200, resource)).restore() }
                 assertEquals(id, e.resourceId)
             }
         }
@@ -204,7 +241,7 @@ class ResourceRegistryClientTest {
     }
 
     @Test
-    fun `keeps the token when Altinn rejects what was sent, or does not let Kartverket change it`(): Unit = runBlocking {
+    fun `keeps the token when Altinn rejects what was sent, or does not let Acme change it`(): Unit = runBlocking {
         assertFailsWith<AltinnRejectedException> { client(write = json(400, "\"The resource is not valid\"")).withdrawMaskinportenSchema(id) }
         assertFailsWith<AltinnRejectedException> {
             client(write = json(401, """{"errors":{"InvalidPrefix":["digdir:annet"]}}""")).withdrawMaskinportenSchema(id)
@@ -214,7 +251,7 @@ class ResourceRegistryClientTest {
     }
 
     @Test
-    fun `gives Altinn's reasons for a rejection, by field, as scopes without Kartverket's prefix, or as a message`(): Unit = runBlocking {
+    fun `gives Altinn's reasons for a rejection, by field, as scopes without Acme's prefix, or as a message`(): Unit = runBlocking {
         val rejections = mapOf(
             json(
                 400,
@@ -235,7 +272,7 @@ class ResourceRegistryClientTest {
     @Test
     fun `tells when Altinn already has a resource with the id`(): Unit = runBlocking {
         val e = assertFailsWith<ResourceAlreadyExistsException> {
-            client(write = json(409, "\"The Resource already exist: kv-matrikkel-brukernavn\"")).createMaskinportenSchema(newSchema)
+            client(write = json(409, "\"The Resource already exist: acme-matrikkel-brukernavn\"")).createMaskinportenSchema(newSchema)
         }
         assertEquals(id, e.resourceId)
     }
